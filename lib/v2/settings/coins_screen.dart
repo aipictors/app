@@ -1,3 +1,4 @@
+import 'package:aipictors/v2/core/store_policy.dart';
 import 'package:aipictors/v2/core/api.dart';
 import 'package:aipictors/v2/core/design.dart';
 import 'package:aipictors/v2/core/l10n.dart';
@@ -170,6 +171,10 @@ String coinLedgerLabel(CoinLedgerRow row) {
   final source = row.source ?? '';
   if (row.kind == 'EXPIRE') return tr('有効期限切れ', 'Expired');
   if (reason == 'ADMIN_BULK_ADJUST') return tr('運営による調整', 'Adjusted by the team');
+  // Android 版は生成を出さないので、過去の生成の行は「コインの利用」「返却」とだけ出す
+  if (reason.startsWith('image-generation:') && !StorePolicy.allowsGeneration) {
+    return reason == 'image-generation:cancel-refund' ? tr('コインの返却', 'Coin refund') : tr('コインの利用', 'Coin use');
+  }
   if (reason == 'image-generation:cancel-refund') return tr('生成キャンセルの返却', 'Refund for canceled generation');
   if (reason.startsWith('image-generation:')) {
     final type = reason.substring('image-generation:'.length);
@@ -662,7 +667,12 @@ class _CoinsScreenState extends State<CoinsScreen> {
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       _note(
         context,
-        tr(
+        !StorePolicy.allowsGeneration
+            ? tr(
+                'フリーコインから先に使い、同じ種類の中では期限の近いものから減ります。毎日のフリーコインは当日24:00まで、購入したプレミアムコインは3か月有効です。',
+                'Free coins are used first, and within each type the coins closest to expiry go first. Daily free coins last until 24:00 that day, and purchased premium coins last 3 months.',
+              )
+            : tr(
           '生成ではフリーコインから先に使い、同じ種類の中では期限の近いものから減ります。毎日のフリーコインは当日24:00まで、購入したプレミアムコインは3か月有効です。',
           'Generation uses free coins first, and within each type the coins closest to expiry go first. Daily free coins last until 24:00 that day, and purchased premium coins last 3 months.',
         ),

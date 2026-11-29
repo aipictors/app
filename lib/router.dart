@@ -1,4 +1,5 @@
 import 'package:aipictors/v2/core/not_found_screen.dart';
+import 'package:aipictors/v2/core/store_policy.dart';
 import 'package:aipictors/v2/explore/explore_screen.dart' show TagScreen;
 import 'package:aipictors/v2/routes.dart';
 import 'package:aipictors/v2/user/user_screen.dart' as v2user;
@@ -468,6 +469,8 @@ final routerConfig = GoRouter(
   initialLocation: '/',
   routes: _routes,
   navigatorKey: _navigatorKey,
+  // Android 版は生成・プランの画面を開かせない（通知・ディープリンク・古いリンクから来てもホームへ）
+  redirect: (context, state) => StorePolicy.redirectFor(state.uri.path),
   // 知らない行き先（古いリンクや通知など）でも壊れないようにする。
   // RootScreen を返すと、すでに開いている RootScreen と key がぶつかって赤い画面になる
   errorBuilder: (context, state) => NotFoundScreen(location: state.uri.toString()),

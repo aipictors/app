@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:aipictors/v2/core/store_policy.dart';
 import 'package:aipictors/v2/core/api.dart';
 import 'package:aipictors/v2/core/models.dart';
 import 'package:aipictors/v2/generation/generation_api.dart';
@@ -53,7 +54,7 @@ class PickupWork {
   const PickupWork({required this.id, required this.title, required this.thumbnailUrl});
 
   factory PickupWork.fromJson(Map<String, dynamic> j) =>
-      PickupWork(id: j.str('id'), title: j.str('title'), thumbnailUrl: j.strOrNull('smallThumbnailImageURL'));
+      PickupWork(id: j.str('id'), title: j.str('title'), thumbnailUrl: StorePolicy.isStoreSafeWork(j) ? j.strOrNull('smallThumbnailImageURL') : null);
 
   final String id;
   final String title;
@@ -147,7 +148,7 @@ query AppProfileForm {
       instagramAccountId
       githubAccountId
       $avatarFrameFields
-      featuredWorks { id title smallThumbnailImageURL }
+      featuredWorks { id title isStoreSafe smallThumbnailImageURL }
       featuredSensitiveWorks { id }
     }
   }
@@ -181,7 +182,7 @@ query AppProfileForm {
   static Future<List<PickupWork>> pickupCandidates(String userId, int offset, int limit) async {
     final data = await Api.query(r'''
 query AppPickupCandidates($offset: Int!, $limit: Int!, $where: WorksWhereInput) {
-  works(offset: $offset, limit: $limit, where: $where) { id title smallThumbnailImageURL }
+  works(offset: $offset, limit: $limit, where: $where) { id title isStoreSafe smallThumbnailImageURL }
 }''', variables: {
       'offset': offset,
       'limit': limit,

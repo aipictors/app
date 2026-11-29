@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'package:aipictors/v2/core/store_policy.dart';
 import 'package:aipictors/v2/core/api.dart';
 import 'package:aipictors/v2/core/models.dart';
 import 'package:aipictors/v2/frames/gacha_rules.dart';
@@ -354,7 +355,7 @@ query AppFrameSettings {
       currentPassType: viewer?.obj('currentPass')?.strOrNull('type'),
       iconUrl: viewer?.obj('user')?.strOrNull('iconUrl'),
       userName: viewer?.obj('user')?.str('name') ?? '',
-      headerImageUrl: viewer?.obj('user')?.strOrNull('headerImageUrl'),
+      headerImageUrl: StorePolicy.allowsUserHeaderImage ? viewer?.obj('user')?.strOrNull('headerImageUrl') : null,
     );
   }
 

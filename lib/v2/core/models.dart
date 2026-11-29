@@ -16,6 +16,7 @@ const workCardFields = '''
   type
   rating
   isSensitive
+  isStoreSafe
   isLiked
   likesCount
   commentsCount
@@ -48,6 +49,11 @@ class AppContentFilter {
 
   /// この年齢区分の作品を出してよいか
   static bool allows(String? rating) => StorePolicy.allowsRating(rating, showR15: _showR15);
+
+  /// この作品を出してよいか（年齢区分・センシティブ。Android 版はサーバーの isStoreSafe と画像の有無も見る）。
+  /// 作品を取るクエリには isStoreSafe と画像の URL を必ず入れる（無いと Android 版では出ない）
+  static bool allowsWork(Map<String, dynamic>? work) =>
+      work != null && allows(work.strOrNull('rating')) && !(StorePolicy.strict && work.boolean('isSensitive')) && StorePolicy.isStoreSafeWork(work);
 
   /// 一覧の where に入れる年齢区分（Android 版は全年齢だけ）
   static List<String> get ratings => showR15 ? const ['G', 'R15'] : const ['G'];
@@ -217,7 +223,8 @@ class WorkSummary {
   }
 
   static List<WorkSummary> listFrom(List<Map<String, dynamic>> items) => items
+      .where(AppContentFilter.allowsWork)
       .map(WorkSummary.fromJson)
-      .where((w) => w.id.isNotEmpty && w.imageUrl.isNotEmpty && AppContentFilter.allows(w.rating) && !(StorePolicy.strict && w.isSensitive))
+      .where((w) => w.id.isNotEmpty && w.imageUrl.isNotEmpty)
       .toList();
 }

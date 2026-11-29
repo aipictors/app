@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:aipictors/v2/core/store_policy.dart';
 import 'package:aipictors/v2/core/api.dart';
 import 'package:aipictors/v2/core/design.dart';
 import 'package:aipictors/v2/core/l10n.dart';
@@ -287,7 +288,8 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
               child: Stack(fit: StackFit.expand, children: [
                 if (_header != null)
                   Image.memory(_header!, fit: BoxFit.cover)
-                else if (f.headerUrl != null)
+                // Android 版は保存済みのヘッダー画像を出さない
+                else if (f.headerUrl != null && StorePolicy.allowsUserHeaderImage)
                   AppImage(f.headerUrl, memCacheWidth: 900, fallback: const DecoratedBox(decoration: BoxDecoration(gradient: Ds.brandGradient)))
                 else
                   const DecoratedBox(decoration: BoxDecoration(gradient: Ds.brandGradient)),

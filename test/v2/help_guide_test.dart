@@ -1,9 +1,14 @@
 import 'package:aipictors/v2/community/help_screen.dart';
 import 'package:aipictors/v2/core/l10n.dart';
 import 'package:flutter/material.dart';
+import 'package:aipictors/v2/core/store_policy.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  // flutter test は Android として動くので、iOS と同じ表示で確かめる（Android 版の分岐は store_strict_test.dart）
+  setUp(() => StorePolicy.debugStrict = false);
+  tearDown(() => StorePolicy.debugStrict = null);
+
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test('使い方ガイドの章は Web と同じく 4 コマ・日英の文がそろう', () async {

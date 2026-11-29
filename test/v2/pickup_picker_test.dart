@@ -1,9 +1,14 @@
 import 'package:aipictors/v2/settings/pickup_picker_sheet.dart';
 import 'package:aipictors/v2/settings/settings_api.dart';
 import 'package:flutter/material.dart';
+import 'package:aipictors/v2/core/store_policy.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  // flutter test は Android として動くので、iOS と同じ表示で確かめる（Android 版の分岐は store_strict_test.dart）
+  setUp(() => StorePolicy.debugStrict = false);
+  tearDown(() => StorePolicy.debugStrict = null);
+
   test('ピックアップの作品: id・タイトル・小さいサムネイルを読む', () {
     final w = PickupWork.fromJson({'id': '12', 'title': 'ねこ', 'smallThumbnailImageURL': 'https://files.aipictors.com/a'});
     expect(w.id, '12');

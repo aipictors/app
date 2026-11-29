@@ -1,4 +1,4 @@
-import 'package:aipictors/v2/albums/album_api.dart' show isAllowedInApp;
+import 'package:aipictors/v2/albums/album_api.dart' show allowedThumbnail, isAllowedInApp;
 import 'package:aipictors/v2/community/paged_list.dart';
 import 'package:aipictors/v2/core/api.dart';
 import 'package:aipictors/v2/core/design.dart';
@@ -49,7 +49,7 @@ class _AlbumsBrowseScreenState extends State<AlbumsBrowseScreen> {
         controller: _c,
         emptyTitle: 'シリーズはまだありません',
         itemBuilder: (context, a) => ListTile(
-          leading: AppImage(a.strOrNull('thumbnailImageURL'), width: 56, height: 56, radius: 10, memCacheWidth: 168),
+          leading: AppImage(allowedThumbnail(a, 'thumbnailImageURL'), width: 56, height: 56, radius: 10, memCacheWidth: 168),
           title: Text(a.str('title').replaceAll(r"\'", "'"), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
           subtitle: Text(
             '${a.obj('user')?.str('name') ?? ''}・${(a['workIds'] as List? ?? const []).length} 作品',

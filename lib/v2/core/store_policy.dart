@@ -14,6 +14,37 @@ class StorePolicy {
   static set debugStrict(bool? value) => _override = value;
   static bool? _override;
 
+  /// AI 画像生成を出すか。Android 版は生成の画面・入口・案内をすべて出さない（Google Play の AI 生成コンテンツの決まり）
+  static bool get allowsGeneration => !strict;
+
+  /// サブスク（Aipictors+ のパス。中身が生成中心）の購入・案内を出すか。Android 版は出さない（コインの購入は残す）
+  static bool get allowsSubscription => !strict;
+
+  /// ユーザーのヘッダー画像を出すか。作品の画像が使われることが多く、サーバーの判定の外なので Android 版は出さない
+  static bool get allowsUserHeaderImage => !strict;
+
+  /// Android 版で開かせない画面（生成・生成の履歴・生成のモデル・プラン、生成とプランの話が中心のお知らせ・ロードマップ）。開こうとしたらホームへ
+  static bool isBlockedPath(String path) {
+    if (!strict) return false;
+    final p = path.length > 1 && path.endsWith('/') ? path.substring(0, path.length - 1) : path;
+    bool under(String root) => p == root || p.startsWith('$root/');
+    return under('/generation') || under('/plans') || under('/models') || p == '/viewer' || under('/promotions') || under('/releases') || under('/announcements') || under('/roadmap') || under('/awards') || p == '/daily_themes/months';
+  }
+
+  /// ルーターの redirect。Android 版で開かせない画面はホームへ
+  static String? redirectFor(String path) => isBlockedPath(path) ? '/' : null;
+
+  /// 作品の画像の項目（どれかが空でなければ絵がある）
+  static const _workImageKeys = ['largeThumbnailImageURL', 'smallThumbnailImageURL', 'imageURL'];
+
+  /// Android 版で出してよい作品か。サーバーの isStoreSafe が true で（無い・null は出さない）、画像の URL が空でないものだけ。
+  /// サーバーは Android には安全でない作品の画像 URL を空にして返すので、絵の無いものも出さない。iOS は常に true
+  static bool isStoreSafeWork(Map<String, dynamic>? work) {
+    if (!strict) return true;
+    if (work == null || work['isStoreSafe'] != true) return false;
+    return _workImageKeys.any((k) => work[k] is String && (work[k] as String).trim().isNotEmpty);
+  }
+
   /// この年齢区分の作品をアプリで出してよいか（R18 はどの版でも出さない）
   static bool allowsRating(String? rating, {required bool showR15}) {
     final r = rating ?? 'G';

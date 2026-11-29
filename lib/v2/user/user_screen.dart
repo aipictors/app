@@ -8,6 +8,7 @@ import 'package:aipictors/v2/core/design.dart';
 import 'package:aipictors/v2/core/grid_layout.dart';
 import 'package:aipictors/v2/core/l10n.dart';
 import 'package:aipictors/v2/core/models.dart';
+import 'package:aipictors/v2/core/store_policy.dart';
 import 'package:aipictors/v2/core/paged.dart';
 import 'package:aipictors/v2/frames/frame_widgets.dart';
 import 'package:aipictors/v2/user/user_actions.dart';
@@ -529,7 +530,7 @@ class _UserScreenState extends State<UserScreen> {
   Widget _tabs(BuildContext context, UserProfile u) {
     final tabs = <(_Tab, String)>[
       (_Tab.works, '作品 ${compactCount(u.safeWorksCount)}'),
-      if (_hasModels) (_Tab.models, 'モデル'),
+      if (_hasModels && StorePolicy.allowsGeneration) (_Tab.models, 'モデル'),
       if (u.albumCount > 0) (_Tab.albums, 'シリーズ ${u.albumCount}'),
       if (u.hasFolders) (_Tab.collections, 'コレクション'),
       if (u.hasEvents) (_Tab.events, 'イベント'),

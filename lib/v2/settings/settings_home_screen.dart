@@ -110,6 +110,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     if (item.loginOnly && !Nav.isLoggedIn) return false;
     // Android 版は全年齢の作品だけを出すので、R15 の切り替えは出さない
     if (item.id == 'r15' && StorePolicy.strict) return false;
+    // Android 版で開けない画面（生成・プランなど）は並べない
+    if (item.path != null && StorePolicy.isBlockedPath(item.path!)) return false;
     if (item.debugOnly && !ref.read(configProvider).isDebugMode) return false;
     return true;
   }

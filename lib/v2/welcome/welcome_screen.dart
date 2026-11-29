@@ -2,6 +2,7 @@ import 'package:aipictors/features/login/functions/is_initialized_user_profile.d
 import 'package:aipictors/features/login/functions/login_with_apple.dart';
 import 'package:aipictors/features/login/functions/login_with_google.dart';
 import 'package:aipictors/utils/to_exception_message.dart';
+import 'package:aipictors/v2/core/store_policy.dart';
 import 'package:aipictors/v2/core/api.dart';
 import 'package:aipictors/v2/core/design.dart';
 import 'package:aipictors/v2/core/l10n.dart';
@@ -219,7 +220,18 @@ class _Headline extends StatelessWidget {
     const enjoy = [Color(0xFF0170C8), Color(0xFF3BA7F5)];
     const create = [Color(0xFF7C3AED), Color(0xFFC026D3)];
     // 作品を楽しむ（見る）と、つくる の両方を伝える
-    final lines = L10n.isJa
+    // Android 版は生成を出さないので「つくる」は言わず、応援を伝える
+    final lines = !StorePolicy.allowsGeneration
+        ? (L10n.isJa
+            ? [
+                [Text('みんなの', style: style), accent('作品', enjoy), Text('を楽しんで', style: style)],
+                [Text('好きな', style: style), accent('クリエイター', create), Text('を応援しよう', style: style)],
+              ]
+            : [
+                [Text('Enjoy amazing ', style: style), accent('artworks', enjoy)],
+                [Text('and ', style: style), accent('support', create), Text(' creators', style: style)],
+              ])
+        : L10n.isJa
         ? [
             [Text('みんなの', style: style), accent('作品', enjoy), Text('を楽しんで', style: style)],
             [Text('思い通りの', style: style), accent('イラスト', create), Text('もつくれる', style: style)],

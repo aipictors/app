@@ -7,12 +7,20 @@
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:698114764060:android:a350e6ae27eee6c7b49ed9",
+        "mobilesdk_app_id": "1:698114764060:android:a5f7607f57f55a5bb49ed9",
         "android_client_info": {
-          "package_name": "com.aipictors"
+          "package_name": "com.aipictors.android"
         }
       },
       "oauth_client": [
+        {
+          "client_id": "698114764060-dikib4ai8or8qeakq6dignem1ehofv83.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.aipictors.android",
+            "certificate_hash": "a48ecb58aa67e6b231e38cc569d1345ef0c44e21"
+          }
+        },
         {
           "client_id": "698114764060-5rpjtdi5goec2gjnrs72bptrjpjl81ug.apps.googleusercontent.com",
           "client_type": 3

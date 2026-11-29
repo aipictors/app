@@ -197,7 +197,7 @@ query AppPostOptions($startDate: String, $endDate: String) {
 query AppWorkForEdit($id: ID!) {
   viewer { id user { id } }
   work(id: $id) {
-    id title description type rating isSensitive accessType promptAccessType style
+    id title description type rating isSensitive isStoreSafe accessType promptAccessType style
     imageURL imageWidth imageHeight mdUrl url streamUid
     largeThumbnailImageURL largeThumbnailImageWidth largeThumbnailImageHeight
     smallThumbnailImageURL smallThumbnailImageWidth smallThumbnailImageHeight
@@ -220,6 +220,10 @@ query AppWorkForEdit($id: ID!) {
     // 編集画面には画像が出るので、アプリで出せない年齢区分（Android 版は全年齢以外・センシティブ）は開かない
     if (!StorePolicy.allowsRating(work.strOrNull('rating'), showR15: true) || (StorePolicy.strict && work.boolean('isSensitive'))) {
       throw ApiException(tr('この年齢種別の作品はアプリから編集できません', 'Works with this age rating can\'t be edited in the app'));
+    }
+    // Android 版はサーバーが安全と判定した作品だけ（画像が出るため）
+    if (!StorePolicy.isStoreSafeWork(work)) {
+      throw ApiException(tr('この作品はアプリから編集できません', 'This work can\'t be edited in the app'));
     }
     return EditingWork(work);
   }

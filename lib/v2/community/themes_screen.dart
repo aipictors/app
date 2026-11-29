@@ -15,7 +15,7 @@ import 'package:go_router/go_router.dart';
 const _monthQuery = r'''
 query AppThemesMonth($offset: Int!, $limit: Int!, $where: DailyThemesWhereInput) {
   dailyThemes(offset: $offset, limit: $limit, where: $where) {
-    id title day month year worksCount firstWork { smallThumbnailImageURL rating isSensitive }
+    id title day month year worksCount firstWork { smallThumbnailImageURL rating isSensitive isStoreSafe }
   }
 }''';
 

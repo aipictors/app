@@ -1,4 +1,5 @@
 import 'package:aipictors/providers/home_tab_index_provider.dart';
+import 'package:aipictors/v2/core/store_policy.dart';
 import 'package:aipictors/v2/core/api.dart';
 import 'package:aipictors/v2/core/content_translate.dart';
 import 'package:aipictors/v2/core/design.dart';
@@ -307,12 +308,14 @@ class GenReference {
   static final pending = ValueNotifier<RefRequest?>(null);
 
   static void request(String workId, {String? title, String? thumbnailUrl}) {
-    if (workId.isEmpty) return;
+    if (workId.isEmpty || !StorePolicy.allowsGeneration) return;
     pending.value = RefRequest(workId, title: title, thumbnailUrl: thumbnailUrl);
   }
 
   /// 作品画面・カードの「この作品をもとに生成」
   static void open(BuildContext context, String workId, {String? title, String? thumbnailUrl}) {
+    // Android 版には生成が無い
+    if (!StorePolicy.allowsGeneration) return;
     if (!Nav.requireLogin(context)) return;
     Ds.impact();
     request(workId, title: title, thumbnailUrl: thumbnailUrl);
@@ -352,6 +355,7 @@ class ReferenceGenerateButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (!StorePolicy.allowsGeneration) return const SizedBox.shrink();
     return Pressable(
       onTap: () => GenReference.open(context, workId, title: title, thumbnailUrl: thumbnailUrl),
       child: Container(

@@ -195,8 +195,8 @@ query AppWorkActionHistories($offset: Int!, $limit: Int!, $actionType: String) {
     return (data.obj('viewer')?.list('workActionHistories') ?? const <Map<String, dynamic>>[]).map((h) {
       final label = h.str('ratingLabel');
       final isAdult = label.contains('R18');
-      // Android 版は全年齢の作品だけ絵を出す
-      final hideImage = isAdult || (StorePolicy.strict && !const {'', 'G', '全年齢'}.contains(label.trim()));
+      // Android 版は履歴の絵を出さない（作品の安全判定が付いていない）
+      final hideImage = isAdult || StorePolicy.strict;
       return ActionHistoryItem(
         id: h.str('id'),
         actionType: h.str('actionType'),
@@ -215,7 +215,7 @@ query AppWorkActionHistories($offset: Int!, $limit: Int!, $actionType: String) {
 query AppModerationReports($offset: Int!, $limit: Int!, $where: ModerationReportsWhereInput) {
   moderationReports(offset: $offset, limit: $limit, where: $where) {
     id createdAt customMessage isRead responseMessage status reportMessage reportType
-    work { id title rating isSensitive smallThumbnailImageURL }
+    work { id title rating isSensitive isStoreSafe smallThumbnailImageURL }
   }
 }''', variables: {
       'offset': offset,

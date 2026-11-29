@@ -1,6 +1,7 @@
 import 'package:aipictors/providers/home_tab_index_provider.dart';
 import 'package:aipictors/v2/core/l10n.dart';
 import 'package:aipictors/v2/core/design.dart';
+import 'package:aipictors/v2/core/store_policy.dart';
 import 'package:aipictors/v2/notifications/notifications_api.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -17,15 +18,28 @@ class HomeNavigationBar extends HookConsumerWidget {
     (Icons.person_outline_rounded, Icons.person_rounded, tr('マイページ', 'My page')),
   ];
 
+  /// 並べるタブの位置（items の番号）。Android 版は生成のタブを出さない
+  static List<int> get shown => [
+    for (var i = 0; i < items.length; i++)
+      if (StorePolicy.allowsGeneration || i != HomeTabIndex.generationTab) i,
+  ];
+
+  /// タブの位置 → 並びの何番目か
+  static int slotOf(int tab) {
+    final i = shown.indexOf(tab);
+    return i < 0 ? 0 : i;
+  }
+
   @override
   Widget build(context, ref) {
-    final pageIndex = ref.watch(homeTabIndexProvider).clamp(0, items.length - 1);
+    final tabs = shown;
+    final pageIndex = slotOf(ref.watch(homeTabIndexProvider).clamp(0, items.length - 1));
     return NavigationBar(
       selectedIndex: pageIndex,
       height: 64,
       labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
       destinations: [
-        for (var i = 0; i < items.length; i++)
+        for (final i in tabs)
           i == 2
               ? NavigationDestination(
                   icon: Container(
@@ -44,7 +58,7 @@ class HomeNavigationBar extends HookConsumerWidget {
       ],
       onDestinationSelected: (index) {
         Ds.tap();
-        ref.read(homeTabIndexProvider.notifier).update(index);
+        ref.read(homeTabIndexProvider.notifier).update(tabs[index]);
       },
     );
   }

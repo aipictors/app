@@ -5,12 +5,6 @@ plugins {
     id "com.google.gms.google-services"
 }
 
-def keystorePropertiesFile = rootProject.file('key.properties')
-def keystoreProperties = new Properties()
-if (keystorePropertiesFile.exists()) {
-    keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
-}
-
 def localProperties = new Properties()
 def localPropertiesFile = rootProject.file('local.properties')
 if (localPropertiesFile.exists()) {
@@ -48,6 +42,22 @@ if (project.hasProperty('dart-defines')) {
         }
 }
 
+def isProduction = dartDefines.flavor == 'production'
+
+// 署名の鍵（どれも git に入れない）。
+// - production（Google Play の新しいアプリ com.aipictors.android）は android/key.android.properties（新しいアップロード鍵、alias upload。
+//   中身は ~/.aipictors-android-keys/com.aipictors.android/key.properties と同じ）
+// - それ以外と、key.android.properties が無いときは今までの android/key.properties（旧アプリ com.aipictors.app の鍵）
+// 環境変数 AIPICTORS_KEY_PROPERTIES にファイルのパスを入れると、どちらよりも優先する
+def keystorePropertiesFile = rootProject.file(isProduction && rootProject.file('key.android.properties').exists() ? 'key.android.properties' : 'key.properties')
+if (System.getenv('AIPICTORS_KEY_PROPERTIES')) {
+    keystorePropertiesFile = file(System.getenv('AIPICTORS_KEY_PROPERTIES'))
+}
+def keystoreProperties = new Properties()
+if (keystorePropertiesFile.exists()) {
+    keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
+}
+
 android {
     namespace "com.aipictors"
     compileSdkVersion 36
@@ -68,7 +78,9 @@ android {
 
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId "com.aipictors.app"
+        // Google Play の本番は新しいアプリ com.aipictors.android（旧 com.aipictors.app は停止）。develop などは今までの ID ＋ suffix。
+        // namespace と Kotlin のパッケージ（com.aipictors.MainActivity）は applicationId と別なので変えない
+        applicationId isProduction ? "com.aipictors.android" : "com.aipictors.app"
         // You can update the following values to match your application needs.
         // For more information, see: https://docs.flutter.dev/deployment/android#reviewing-the-gradle-build-configuration.
         minSdkVersion flutter.minSdkVersion
@@ -80,11 +92,12 @@ android {
         // If appIdSuffix is provided via --dart-define(-from-file) and is empty (production),
         // we should NOT fall back to a default value.
         def appIdSuffix = dartDefines.containsKey('appIdSuffix') ? dartDefines.appIdSuffix : 'develop'
-        if (appIdSuffix != null && appIdSuffix.toString().length() > 0) {
+        if (!isProduction && appIdSuffix != null && appIdSuffix.toString().length() > 0) {
             applicationIdSuffix appIdSuffix
         }
 
-        resValue "string", "app_name", dartDefines.appName ?: "Aipictors"
+        // Android の表示名は androidAppName（iOS の表示名 appName は Info.plist が使うので変えない）
+        resValue "string", "app_name", dartDefines.androidAppName ?: (dartDefines.appName ?: "Aipictors")
         multiDexEnabled true
     }
 

@@ -60,7 +60,7 @@ class _MyPostsScreenState extends State<MyPostsScreen> {
       final data = await Api.query(r'''
 query AppMyWorks($offset: Int!, $limit: Int!, $where: WorksWhereInput) {
   works(offset: $offset, limit: $limit, where: $where) {
-    id uuid title type rating isSensitive accessType createdAt isPromotion likesCount bookmarksCount commentsCount viewsCount smallThumbnailImageURL
+    id uuid title type rating isSensitive isStoreSafe accessType createdAt isPromotion likesCount bookmarksCount commentsCount viewsCount smallThumbnailImageURL
   }
 }''', variables: {'offset': offset, 'limit': limit, 'where': where});
       return data.list('works');

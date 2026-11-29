@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:aipictors/v2/albums/album_api.dart' show allowedThumbnail;
+import 'package:aipictors/v2/core/store_policy.dart';
 import 'package:aipictors/v2/core/l10n.dart';
 import 'package:aipictors/v2/core/api.dart';
 import 'package:aipictors/v2/core/content_translate.dart';
@@ -62,7 +63,7 @@ query AppHomeTop(\$year: Int, \$month: Int, \$day: Int) {
     year
     month
     day
-    firstWork { largeThumbnailImageURL rating isSensitive }
+    firstWork { largeThumbnailImageURL rating isSensitive isStoreSafe }
   }
 }''';
 
@@ -318,15 +319,18 @@ class _RecommendedViewState extends State<_RecommendedView> {
                     onTap: () => Nav.rankings(context),
                   ),
                 ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: _QuickLink(
-                    icon: Icons.auto_awesome_rounded,
-                    label: tr('プラン', 'Plans'),
-                    color: Ds.purple,
-                    onTap: () => Nav.plans(context),
+                // Android 版はサブスクの案内を出さない
+                if (StorePolicy.allowsSubscription) ...[
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _QuickLink(
+                      icon: Icons.auto_awesome_rounded,
+                      label: tr('プラン', 'Plans'),
+                      color: Ds.purple,
+                      onTap: () => Nav.plans(context),
+                    ),
                   ),
-                ),
+                ],
               ]),
             ),
           ),

@@ -1,6 +1,7 @@
 import 'package:aipictors/v2/core/api.dart';
 import 'package:aipictors/v2/core/coins.dart';
 import 'package:aipictors/v2/core/design.dart';
+import 'package:aipictors/v2/core/store_policy.dart';
 import 'package:aipictors/v2/core/nav.dart';
 import 'package:aipictors/v2/plans/iap.dart';
 import 'package:aipictors/v2/widgets/common.dart';
@@ -126,7 +127,10 @@ class _CoinShopState extends State<_CoinShop> {
           ]),
           const SizedBox(height: 4),
           Text(
-            'コインは画像生成や、クリエイターへの応援（推し）に使えます。買ったコインに期限はありません。',
+            // Android 版は生成が無いので、推しの用途だけ書く
+            StorePolicy.allowsGeneration
+                ? 'コインは画像生成や、クリエイターへの応援（推し）に使えます。買ったコインに期限はありません。'
+                : 'コインはクリエイターへの応援（推し）に使えます。買ったコインに期限はありません。',
             style: TextStyle(color: context.muted, fontSize: 12, height: 1.5),
           ),
           const SizedBox(height: 14),

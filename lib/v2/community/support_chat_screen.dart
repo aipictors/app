@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:aipictors/v2/community/app_markdown.dart';
 import 'package:aipictors/v2/community/messages_screen.dart' show mockSend;
 import 'package:aipictors/v2/community/web_links.dart';
+import 'package:aipictors/v2/core/store_policy.dart';
 import 'package:aipictors/v2/core/api.dart';
 import 'package:aipictors/v2/core/design.dart';
 import 'package:aipictors/v2/core/nav.dart';
@@ -225,7 +226,8 @@ class _SupportChatScreenState extends State<SupportChatScreen> {
                         const SizedBox(height: Ds.s4),
                         Text('有人の窓口はありません。AI で解決できないときは Discord で相談してください。', style: TextStyle(color: context.muted, height: 1.5)),
                         const SizedBox(height: Ds.s12),
-                        for (final t in _topics)
+                        // Android 版には生成が無いので生成の相談は出さない
+                        for (final t in _topics.where((t) => StorePolicy.allowsGeneration || !t.contains('生成')))
                           Padding(
                             padding: const EdgeInsets.only(bottom: Ds.s8),
                             child: SecondaryButton(label: t, onPressed: () => _send(t)),

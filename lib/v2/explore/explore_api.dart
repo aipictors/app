@@ -155,7 +155,7 @@ class WorkFilter {
 
 /// タグのサムネイル: 先頭の作品が全年齢（G）でセンシティブでないときだけ URL を返す
 String? tagThumbnailIfAllAges(Map<String, dynamic>? work) {
-  if (work == null || work['rating'] != 'G' || work['isSensitive'] == true) return null;
+  if (work == null || work['rating'] != 'G' || work['isSensitive'] == true || !StorePolicy.isStoreSafeWork(work)) return null;
   final url = (work['smallThumbnailImageURL'] as String?)?.trim() ?? '';
   return url.isEmpty ? null : url;
 }
@@ -218,7 +218,7 @@ query SearchPopularTags(\$limit: Int!, \$where: RecommendedTagsWhereInput!) {
 
   static const _hotTags = '''
 query HotTagsWithThumbnail {
-  hotTags { name firstWork { smallThumbnailImageURL rating isSensitive } }
+  hotTags { name firstWork { smallThumbnailImageURL rating isSensitive isStoreSafe } }
 }''';
 
   /// サムネイル付きの人気のタグ（Web のトップのタグ一覧と同じ hotTags）。
@@ -263,6 +263,7 @@ query DailyTheme(\$year: Int, \$month: Int, \$day: Int) {
       id
       rating
       isSensitive
+      isStoreSafe
       smallThumbnailImageURL
     }
   }
@@ -278,13 +279,13 @@ query DailyTheme(\$year: Int, \$month: Int, \$day: Int) {
     final t = data.obj('dailyTheme');
     if (t == null) return null;
     final first = t.obj('firstWork');
-    final safe = first != null && AppContentFilter.allows(first.str('rating')) && !(StorePolicy.strict && first.boolean('isSensitive'));
+    final safe = AppContentFilter.allowsWork(first);
     return DailyTheme(
       id: t.str('id'),
       title: localizedContent(t.str('title'), t.strOrNull('enTitle')),
       dateText: t.str('dateText'),
       worksCount: t.integer('worksCount'),
-      thumbnailUrl: safe ? first.strOrNull('smallThumbnailImageURL') : null,
+      thumbnailUrl: safe ? first!.strOrNull('smallThumbnailImageURL') : null,
     );
   }
 
@@ -387,6 +388,7 @@ query SearchTags(\$offset: Int!, \$limit: Int!, \$where: TagsWhereInput) {
       id
       rating
       isSensitive
+      isStoreSafe
       smallThumbnailImageURL
     }
   }

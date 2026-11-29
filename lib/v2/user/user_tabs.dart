@@ -150,7 +150,8 @@ query AppUserEvents($userId: ID!, $offset: Int!, $limit: Int!, $where: UserEvent
         .map((e) => EventCell(
               id: e.str('id'),
               title: e.str('title'),
-              thumbnailUrl: e.strOrNull('thumbnailImageUrl'),
+              // Android 版はユーザーのイベントの絵を出さない（作品の画像が使われることが多く、安全判定の外）
+              thumbnailUrl: StorePolicy.strict ? null : e.strOrNull('thumbnailImageUrl'),
               mainTag: e.strOrNull('mainTag'),
               status: e.str('status'),
               entryCount: e.integer('entryCount'),

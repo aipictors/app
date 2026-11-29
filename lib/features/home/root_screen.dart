@@ -8,6 +8,7 @@ import 'package:aipictors/v2/home/home_screen.dart';
 import 'package:aipictors/v2/mypage/mypage_screen.dart';
 import 'package:aipictors/v2/plans/iap.dart';
 import 'package:aipictors/v2/core/debug_boot.dart';
+import 'package:aipictors/v2/core/store_policy.dart';
 import 'package:aipictors/features/home/hello_terms_screen.dart';
 import 'package:aipictors/features/home/home_loading_screen.dart';
 import 'package:aipictors/features/home/maintenance_screen.dart';
@@ -149,7 +150,8 @@ class RootScreen extends HookConsumerWidget {
     final screenList = [
       const HomeScreen(key: PageStorageKey('root_home')),
       const ExploreScreen(key: PageStorageKey('root_explore')),
-      const GenerationScreen(key: PageStorageKey('root_generation')),
+      // Android 版は生成のタブを作らない（タブの番号は変えずに空けておく）
+      StorePolicy.allowsGeneration ? const GenerationScreen(key: PageStorageKey('root_generation')) : const SizedBox.shrink(),
       authState.value != null
           ? const NotificationsScreen(key: PageStorageKey('root_notification'))
           : const HelloScreen(key: PageStorageKey('root_login_notification')),
@@ -161,7 +163,7 @@ class RootScreen extends HookConsumerWidget {
 
     return LayoutBuilder(builder: (context, constraints) {
       final layout = Layout.fromWidth(constraints.maxWidth);
-      final tabs = IndexedStack(key: stackKey, index: pageIndex.clamp(0, screenList.length - 1), children: screenList);
+      final tabs = IndexedStack(key: stackKey, index: HomeTabIndex.allowed(pageIndex.clamp(0, screenList.length - 1)), children: screenList);
       // タブレット
       if (layout.notCompact && !config.themeCompactLayout) {
         return Scaffold(

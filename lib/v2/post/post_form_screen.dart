@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:aipictors/v2/core/store_policy.dart';
 import 'package:aipictors/v2/core/api.dart';
 import 'package:aipictors/v2/core/design.dart';
 import 'package:aipictors/v2/core/l10n.dart';
@@ -161,7 +162,7 @@ class _PostFormScreenState extends State<PostFormScreen> {
           if (res.statusCode == 200) _body.text = utf8.decode(res.bodyBytes, allowMalformed: true);
         }
       }
-      if (widget.generationNanoid != null && _images.isEmpty) await _loadGeneration(widget.generationNanoid!, options);
+      if (widget.generationNanoid != null && _images.isEmpty && StorePolicy.allowsGeneration) await _loadGeneration(widget.generationNanoid!, options);
       if (!_isEdit) await _applyEvent(options);
       for (final bytes in widget.debugImages ?? const <Uint8List>[]) {
         _images.add(PostImage.local(await ImageTools.normalize(bytes)));
@@ -276,7 +277,7 @@ class _PostFormScreenState extends State<PostFormScreen> {
         _images.add(PostImage.local(image));
         // 最初に見つかった生成情報を入れる（入力済みなら触らない）
         final params = ImageTools.readGenerationParams(bytes);
-        if (params != null && _prompt.text.isEmpty) _applyParams(params);
+        if (params != null && _prompt.text.isEmpty && StorePolicy.allowsGeneration) _applyParams(params);
       } on ApiException {
         failed++;
       }
@@ -860,8 +861,8 @@ class _PostFormScreenState extends State<PostFormScreen> {
                 onAdd: _addModel,
                 onChanged: (v) => setState(() => _draft.modelId = v),
               ),
-              // 動画は生成情報を送らない（Web の toVideoWorkInput）
-              if (!_isVideo) ...[
+              // 動画は生成情報を送らない（Web の toVideoWorkInput）。Android 版は生成情報の欄を出さない
+              if (!_isVideo && StorePolicy.allowsGeneration) ...[
                 const SizedBox(height: Ds.s8),
                 ExpansionTile(
                   tilePadding: EdgeInsets.zero,

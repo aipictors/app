@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:aipictors/v2/community/web_links.dart';
+import 'package:aipictors/v2/core/store_policy.dart';
 import 'package:aipictors/v2/core/design.dart';
 import 'package:aipictors/v2/core/l10n.dart';
 import 'package:aipictors/v2/widgets/common.dart';
@@ -101,6 +102,7 @@ class HelpGuide {
   /// （アプリでは別の支払い方法の案内を除く）
   static Future<HelpGuide> load() async {
     final j = jsonDecode(await rootBundle.loadString('assets/docs/help_guide.json')) as Map<String, dynamic>;
+    if (!StorePolicy.allowsGeneration) storeSafe(j);
     return HelpGuide(
       [for (final g in (j['groups'] as List)) (id: '${(g as Map)['id']}', label: HelpText.fromJson(g['label']))],
       [for (final s in (j['sections'] as List)) HelpSection.fromJson(Map<String, dynamic>.from(s as Map))],
@@ -109,6 +111,41 @@ class HelpGuide {
 
   final List<({String id, HelpText label})> groups;
   final List<HelpSection> sections;
+
+  /// Android 版の章：生成・有料プランの章を除き、残りの章の生成・プランの言葉を言い換えるか外す
+  @visibleForTesting
+  static void storeSafe(Map<String, dynamic> j) {
+    const dropSections = {'generation', 'plus'};
+    (j['groups'] as List).removeWhere((g) => (g as Map)['id'] == 'create');
+    final sections = j['sections'] as List;
+    sections.removeWhere((x) => dropSections.contains((x as Map)['id']));
+    bool bad(Object? t) {
+      final m = t is Map ? t : const {};
+      final text = '${m['ja'] ?? ''} ${m['en'] ?? ''}';
+      return RegExp(r'生成|有料プラン|プランに入|プランを見る|プランの特典|generat|See plans|With a plan', caseSensitive: false).hasMatch(text);
+    }
+    const leads = {
+      'quickstart': {
+        'ja': 'Aipictors（アイピクターズ）は、AIイラスト・AIフォトを投稿して、見て、クリエイターを応援できる AI 画像投稿サイトです。見るだけならログインは要りません。',
+        'en': 'Aipictors is a site to post, browse and support AI illustrations and photos. No sign-in needed just to browse.',
+      },
+      'coins': {
+        'ja': 'コインはクリエイターの応援（推し）に使えます。毎日もらえるフリーコインと、購入するプレミアムコインの 2 種類があります。',
+        'en': 'Coins are used to support creators. There are free coins you get daily and premium coins you buy.',
+      },
+    };
+    for (final x in sections) {
+      final sec = x as Map;
+      if (leads[sec['id']] case final lead?) sec['lead'] = lead;
+      if (bad(sec['lead'])) sec['lead'] = const {'ja': '', 'en': ''};
+      // 4 コマのどこかに生成の話があれば、その章の 4 コマは出さない（絵にも描かれているため）
+      final panels = (sec['panels'] as List? ?? const []);
+      if (panels.any((p) => bad((p as Map)['caption']) || (p['bubbles'] as List? ?? const []).any(bad))) sec['panels'] = const [];
+      (sec['points'] as List?)?.removeWhere(bad);
+      (sec['faqs'] as List?)?.removeWhere((f) => bad((f as Map)['q']) || bad(f['a']));
+      (sec['links'] as List?)?.removeWhere((l) => bad((l as Map)['label']) || StorePolicy.isBlockedPath('${l['to']}') || '${l['to']}' == '/plus');
+    }
+  }
 }
 
 /// 4 コマの絵。Web と同じ URL から読む（public/images/help-manga。アプリに入れると 3MB 以上増える）
@@ -179,6 +216,9 @@ class _HelpScreenState extends State<HelpScreen> {
     final path = _inAppPaths[to] ?? (_sameInApp.contains(to) ? to : null);
     if (path != null) {
       context.push(path);
+    } else if (StorePolicy.isBlockedPath(to)) {
+      // Android 版は生成・プランへ誘導しない
+      return;
     } else if (to.startsWith('/generation/')) {
       // 生成の規約などは Web で開く（WebLinks は /generation 以下を生成のタブにする）
       launchUrl(Uri.parse('https://www.aipictors.com$to'), mode: LaunchMode.externalApplication);
@@ -235,7 +275,12 @@ class _HelpScreenState extends State<HelpScreen> {
         Text(tr('Aipictors 使い方ガイド', 'Aipictors User Guide'), style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w900, height: 1.25)),
         const SizedBox(height: Ds.s8),
         Text(
-          tr(
+          !StorePolicy.allowsGeneration
+              ? tr(
+                  '作品の見方・投稿から、コインでの推し、クリエイター報酬（換金）、有料リクエスト、宣伝枠まで。Aipictors の機能を、公式キャラクターぴくたーちゃんの 4 コマ漫画でやさしく解説します。',
+                  'From browsing and posting to coin support, creator rewards (cash out), paid requests and promotion slots — Aipictors features, explained with 4-panel comics starring our mascot Pictor-chan.',
+                )
+              : tr(
             '作品の見方・投稿・AI 画像生成から、コインでの推し、クリエイター報酬（換金）、有料リクエスト、宣伝枠まで。Aipictors のすべての機能を、公式キャラクターぴくたーちゃんの 4 コマ漫画でやさしく解説します。',
             'From browsing, posting and AI image generation to coin support, creator rewards (cash out), paid requests and promotion slots — every Aipictors feature, explained with 4-panel comics starring our mascot Pictor-chan.',
           ),
@@ -334,8 +379,10 @@ class _HelpSectionView extends StatelessWidget {
       const SizedBox(height: Ds.s6),
       Text(s.lead.text, style: const TextStyle(fontSize: 14, height: 1.65)),
       const SizedBox(height: Ds.s16),
-      HelpFourKoma(title: s.mangaTitle, panels: s.panels),
-      const SizedBox(height: Ds.s16),
+      if (s.panels.isNotEmpty) ...[
+        HelpFourKoma(title: s.mangaTitle, panels: s.panels),
+        const SizedBox(height: Ds.s16),
+      ],
       _card(context, tr('ポイント', 'Key points'), [
         for (final p in s.points)
           Padding(

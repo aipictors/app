@@ -20,9 +20,9 @@ class HomeNavigationRail extends HookConsumerWidget {
     return NavigationRail(
       backgroundColor: Theme.of(context).colorScheme.onInverseSurface,
       labelType: NavigationRailLabelType.all,
-      selectedIndex: pageIndex,
+      selectedIndex: HomeNavigationBar.slotOf(pageIndex),
       destinations: [
-        for (final item in HomeNavigationBar.items)
+        for (final item in [for (final i in HomeNavigationBar.shown) HomeNavigationBar.items[i]])
           NavigationRailDestination(
             icon: Icon(item.$1),
             selectedIcon: Icon(item.$2),
@@ -32,7 +32,7 @@ class HomeNavigationRail extends HookConsumerWidget {
       ],
       onDestinationSelected: (index) {
         final notifier = ref.read(homeTabIndexProvider.notifier);
-        notifier.update(index);
+        notifier.update(HomeNavigationBar.shown[index]);
       },
     );
   }

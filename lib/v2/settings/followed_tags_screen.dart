@@ -365,7 +365,7 @@ class _FollowedTagCardState extends State<_FollowedTagCard> {
     try {
       final data = await Api.query(r'''
 query AppFollowedTagLatestWorks($where: WorksWhereInput!) {
-  tagWorks(limit: 3, offset: 0, where: $where) { id smallThumbnailImageURL }
+  tagWorks(limit: 3, offset: 0, where: $where) { id rating isSensitive isStoreSafe smallThumbnailImageURL }
 }''', variables: {
         'where': {
           'tagNames': [widget.name],
@@ -373,7 +373,7 @@ query AppFollowedTagLatestWorks($where: WorksWhereInput!) {
           'isNowCreatedAt': true,
         },
       }, cacheFor: const Duration(minutes: 5));
-      if (mounted) setState(() => _thumbs = data.list('tagWorks').map((w) => w.strOrNull('smallThumbnailImageURL')).toList());
+      if (mounted) setState(() => _thumbs = data.list('tagWorks').where(AppContentFilter.allowsWork).map((w) => w.strOrNull('smallThumbnailImageURL')).toList());
     } catch (_) {
       if (mounted) setState(() => _thumbs = const []);
     }

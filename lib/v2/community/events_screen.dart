@@ -39,6 +39,9 @@ bool _isHiddenEvent(Map<String, dynamic> e) {
   return e.boolean('isSensitive') || ratings.any((r) => r == 'R18' || r == 'R18G' || (StorePolicy.strict && r != 'G'));
 }
 
+/// イベントの絵。Android 版はユーザーが作ったイベント（ratings のあるもの）の絵を出さない（作品の画像が使われることが多く、安全判定の外）
+String? _eventImage(Map<String, dynamic> e, String? url) => StorePolicy.strict && e.containsKey('ratings') ? null : url;
+
 String _statusLabel(String s) => switch (s) { 'ONGOING' => '開催中', 'UPCOMING' => '開催予定', 'ENDED' => '終了', _ => '' };
 
 /// イベントの一覧
@@ -113,7 +116,7 @@ class _EventCard extends StatelessWidget {
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           AspectRatio(
             aspectRatio: 2.2,
-            child: AppImage(e.strOrNull('headerImageUrl') ?? e.strOrNull('thumbnailImageUrl'), radius: 14, memCacheWidth: 900),
+            child: AppImage(_eventImage(e, e.strOrNull('headerImageUrl') ?? e.strOrNull('thumbnailImageUrl')), radius: 14, memCacheWidth: 900),
           ),
           const SizedBox(height: Ds.s6),
           Text(e.str('title'), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
@@ -214,7 +217,7 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
     return Scaffold(
       appBar: AppBar(title: Text(e.str('title'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16))),
       body: CustomScrollView(slivers: [
-        SliverToBoxAdapter(child: AspectRatio(aspectRatio: 2.2, child: AppImage(e.strOrNull('headerImageUrl'), memCacheWidth: 1200))),
+        SliverToBoxAdapter(child: AspectRatio(aspectRatio: 2.2, child: AppImage(_eventImage(e, e.strOrNull('headerImageUrl')), memCacheWidth: 1200))),
         SliverToBoxAdapter(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(Ds.s16, Ds.s12, Ds.s16, Ds.s8),

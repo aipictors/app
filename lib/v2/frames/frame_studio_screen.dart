@@ -1,3 +1,4 @@
+import 'package:aipictors/v2/core/store_policy.dart';
 import 'package:aipictors/v2/core/api.dart';
 import 'package:aipictors/v2/core/coins.dart';
 import 'package:aipictors/v2/core/design.dart';
@@ -469,7 +470,10 @@ class _IconFramesState extends State<_IconFrames> {
       child = PrimaryButton(label: preview == null ? tr('枠をはずす', 'Remove frame') : tr('この枠にする', 'Use this frame'), loading: _busy, onPressed: _busy ? null : () => _apply(_previewId));
     } else if (access == FrameAccess.needsPlan) {
       final label = FrameRules.passLabel(preview!.requiredPassType);
-      child = PrimaryButton(label: tr('$label プランで使えます。プランを見る', 'Available on $label. See plans'), icon: Icons.workspace_premium_rounded, onPressed: () => Nav.plans(context));
+      // Android 版はプランの案内をしない
+      child = StorePolicy.allowsSubscription
+          ? PrimaryButton(label: tr('$label プランで使えます。プランを見る', 'Available on $label. See plans'), icon: Icons.workspace_premium_rounded, onPressed: () => Nav.plans(context))
+          : SecondaryButton(label: tr('この枠はアプリでは選べません', 'Not available in the app'), icon: Icons.lock_rounded, onPressed: null);
     } else if (payable != null && payable < price) {
       child = Column(
         mainAxisSize: MainAxisSize.min,

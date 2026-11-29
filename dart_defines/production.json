@@ -1,6 +1,7 @@
 {
   "flavor": "production",
   "appName": "Aipictors",
+  "androidAppName": "Aipictors - AIイラスト",
   "appIdSuffix": "",
   "sentryEnvironment": "production"
 }

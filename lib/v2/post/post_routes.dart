@@ -1,3 +1,4 @@
+import 'package:aipictors/v2/core/store_policy.dart';
 import 'package:aipictors/v2/post/my_posts_screen.dart';
 import 'package:aipictors/v2/post/post_debug.dart';
 import 'package:aipictors/v2/post/post_form_screen.dart';
@@ -9,7 +10,8 @@ final List<RouteBase> postRoutes = [
   GoRoute(
     path: '/works/create',
     builder: (context, state) => PostFormScreen(
-      generationNanoid: state.uri.queryParameters['generation'],
+      // Android 版には生成が無いので、生成結果からの投稿は受けない
+      generationNanoid: StorePolicy.allowsGeneration ? state.uri.queryParameters['generation'] : null,
       eventSlug: state.uri.queryParameters['event'],
       initialTag: state.uri.queryParameters['tag'],
     ),

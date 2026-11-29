@@ -382,12 +382,14 @@ class _NotificationSettingsScreenState extends State<NotificationSettingsScreen>
                   title: tr('アプリの通知', 'App notifications'),
                   footer: tr('ランキングは 1 日 1 通、まとめは週 1 通までです。', 'Ranking news is at most once a day, and the summary once a week.'),
                   children: [
-                    SettingsSwitch(
-                      label: tr('生成が終わったとき', 'When generation finishes'),
-                      subtitle: tr('アプリを閉じていてもお知らせします', 'Even when the app is closed'),
-                      value: _prefs!.generation,
-                      onChanged: _prefsBusy ? null : (v) => _savePref(generation: v),
-                    ),
+                    // Android 版には生成が無い
+                    if (StorePolicy.allowsGeneration)
+                      SettingsSwitch(
+                        label: tr('生成が終わったとき', 'When generation finishes'),
+                        subtitle: tr('アプリを閉じていてもお知らせします', 'Even when the app is closed'),
+                        value: _prefs!.generation,
+                        onChanged: _prefsBusy ? null : (v) => _savePref(generation: v),
+                      ),
                     SettingsSwitch(
                       label: tr('作品がランキングに入ったとき', 'When your work makes the ranking'),
                       subtitle: tr('毎日お昼ごろ', 'Around noon'),

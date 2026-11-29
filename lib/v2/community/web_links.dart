@@ -1,4 +1,5 @@
 import 'package:aipictors/providers/home_tab_index_provider.dart';
+import 'package:aipictors/v2/core/store_policy.dart';
 import 'package:aipictors/v2/core/nav.dart';
 import 'package:aipictors/v2/generation/generation_reference.dart';
 import 'package:flutter/material.dart';
@@ -84,10 +85,13 @@ class WebLinks {
     final u = Uri.tryParse(url);
     if (u == null) return;
     if (isPurchase(url)) {
-      Nav.plans(context);
+      // Android 版はプランの画面が無い（Web のプランへも誘導しない）
+      if (StorePolicy.allowsSubscription) Nav.plans(context);
       return;
     }
     if (u.host.isEmpty || _isAipictors(u)) {
+      // Android 版は生成・プラン・生成のモデルを開かない（Web の生成ページへも誘導しない）
+      if (StorePolicy.isBlockedPath(_path(u))) return;
       if (_path(u).startsWith('/generation')) {
         // 生成はアプリのタブで開く（Web の生成画面にはプランの案内がある）
         // ?work=<id> は参照生成（作品の生成情報を読み込む）

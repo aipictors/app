@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:aipictors/v2/core/store_policy.dart';
 import 'package:aipictors/v2/core/api.dart';
 import 'package:aipictors/v2/core/l10n.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -40,7 +41,8 @@ class RequestPlan {
   String get title => j.str('title');
   String get description => j.str('description');
   String get category => j.str('category', 'ILLUSTRATION');
-  List<String> get sampleImageUrls => _strings(j['sampleImageUrls']);
+  /// Android 版はプランの見本の絵を出さない（作品の安全判定の外）
+  List<String> get sampleImageUrls => StorePolicy.strict ? const [] : _strings(j['sampleImageUrls']);
   int get priceCoins => j.integer('priceCoins');
   int get deliveryDays => j.integer('deliveryDays');
   int get imageCount => j.integer('imageCount');
@@ -77,7 +79,9 @@ class RequestShowcaseItem {
   String? get planId => j.strOrNull('planId');
   String? get planTitle => j.strOrNull('planTitle');
   String get creatorUserId => j.str('creatorUserId');
-  List<String> get imageUrls => _strings(j['imageUrls']);
+
+  /// Android 版は実績の絵を出さない（作品の安全判定の外。空なら一覧から外れる）
+  List<String> get imageUrls => StorePolicy.strict ? const [] : _strings(j['imageUrls']);
   bool get isR18 => j.boolean('isR18');
 }
 

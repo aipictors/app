@@ -1,6 +1,7 @@
 import 'package:aipictors/v2/core/l10n.dart';
 import 'package:aipictors/v2/core/design.dart';
 import 'package:aipictors/v2/core/models.dart';
+import 'package:aipictors/v2/core/store_policy.dart';
 import 'package:aipictors/v2/core/nav.dart';
 import 'package:aipictors/v2/core/paged.dart';
 import 'package:aipictors/v2/explore/explore_api.dart';
@@ -295,7 +296,8 @@ class _ExploreHub extends StatelessWidget {
     (Icons.article_rounded, tr('ノート', 'Notes'), '/notes'),
     (Icons.play_circle_outline_rounded, tr('動画', 'Videos'), '/videos'),
     (Icons.collections_bookmark_rounded, tr('シリーズ', 'Series'), '/albums'),
-    (Icons.hub_rounded, tr('モデル', 'Models'), '/models'),
+    // 生成のモデルの一覧は Android 版では出さない
+    if (StorePolicy.allowsGeneration) (Icons.hub_rounded, tr('モデル', 'Models'), '/models'),
   ];
 
   @override

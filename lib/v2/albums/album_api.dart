@@ -11,8 +11,12 @@ const albumSummaryFields = 'id title description rating isSensitive thumbnailIma
 /// アプリで出してよい作品・シリーズ・フォルダか（rating と isSensitive を見る。R18 は出さない。Android 版は全年齢でセンシティブでないものだけ）
 bool isAllowedInApp(Map<String, dynamic>? j) => j != null && AppContentFilter.allows(j.strOrNull('rating')) && !(StorePolicy.strict && j.boolean('isSensitive'));
 
-/// 出してよいときだけサムネイルの URL を返す（自分のシリーズ・フォルダは消さずに絵だけ隠す）
-String? allowedThumbnail(Map<String, dynamic>? j, String key) => isAllowedInApp(j) ? j!.strOrNull(key) : null;
+/// アプリで出してよい作品か（[isAllowedInApp] に加えて、Android 版はサーバーの isStoreSafe と画像の有無を見る）
+bool isWorkAllowedInApp(Map<String, dynamic>? j) => AppContentFilter.allowsWork(j);
+
+/// 出してよいときだけサムネイルの URL を返す（自分のシリーズ・フォルダは消さずに絵だけ隠す）。
+/// Android 版は isStoreSafe のある作品の絵だけ出す（シリーズ・フォルダの表紙は判定が無いので出さない）
+String? allowedThumbnail(Map<String, dynamic>? j, String key) => isAllowedInApp(j) && StorePolicy.isStoreSafeWork(j) ? j!.strOrNull(key) : null;
 
 /// シリーズ（Web の albums）とブックマークフォルダの API
 class AlbumApi {

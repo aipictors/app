@@ -1,5 +1,6 @@
 import 'package:aipictors/v2/achievements/achievements_api.dart';
 import 'package:aipictors/v2/generation/generation_reference.dart';
+import 'package:aipictors/v2/core/store_policy.dart';
 import 'package:aipictors/v2/core/api.dart';
 import 'package:aipictors/v2/core/l10n.dart';
 import 'package:aipictors/v2/core/design.dart';
@@ -74,7 +75,8 @@ class _WorkCardState extends State<WorkCard> {
                   ]),
                 ),
                 // Aipictors で生成・プロンプト公開の印（Web の WorkMediaBadge）
-                if (work.isGeneration || work.isPromptPublic)
+                // Android 版は生成の印を出さない
+                if (StorePolicy.allowsGeneration && (work.isGeneration || work.isPromptPublic))
                   Positioned(left: 6, bottom: 6, child: _MediaMark(generation: work.isGeneration)),
                 if (work.subWorksCount > 0)
                   Positioned(
@@ -187,7 +189,7 @@ Future<void> showWorkCardMenu(BuildContext context, WorkSummary work, {VoidCallb
           },
         ),
         // Aipictors で生成した作品（Web の作品一覧の「参照生成」ボタン）
-        if (work.isGeneration)
+        if (work.isGeneration && StorePolicy.allowsGeneration)
           ListTile(
             leading: const Icon(Icons.auto_awesome_rounded),
             title: Text(tr('この作品をもとに生成', 'Generate from this work')),

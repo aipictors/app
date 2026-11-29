@@ -1,5 +1,6 @@
 import 'package:aipictors/providers/home_tab_index_provider.dart';
 import 'package:aipictors/repositories/config_repository.dart';
+import 'package:aipictors/v2/core/store_policy.dart';
 import 'package:aipictors/v2/core/design.dart';
 import 'package:aipictors/v2/core/l10n.dart';
 import 'package:aipictors/v2/generation/generation_screen.dart';
@@ -80,7 +81,8 @@ Listener messageListener(BuildContext context, WidgetRef ref, {bool opened = tru
 void _open(BuildContext context, WidgetRef ref, String? type, String url) {
   final tabs = ref.read(homeTabIndexProvider.notifier);
   switch (type) {
-    case 'generation':
+    // Android 版には生成が無いので、生成の通知は通知タブへ
+    case 'generation' when StorePolicy.allowsGeneration:
       Ds.tap();
       GenerationScreen.openHistory.value++;
       tabs.update(2);

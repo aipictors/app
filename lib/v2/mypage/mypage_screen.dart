@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:aipictors/v2/albums/album_api.dart' show isAllowedInApp;
+import 'package:aipictors/v2/albums/album_api.dart' show isWorkAllowedInApp;
 
 import 'package:aipictors/v2/core/api.dart';
 import 'package:aipictors/v2/core/coins.dart';
@@ -10,6 +10,7 @@ import 'package:aipictors/v2/core/l10n.dart';
 import 'package:aipictors/v2/plans/coin_shop.dart';
 import 'package:aipictors/v2/core/models.dart';
 import 'package:aipictors/v2/core/nav.dart';
+import 'package:aipictors/v2/core/store_policy.dart';
 import 'package:aipictors/v2/mypage/mypage_search.dart';
 import 'package:aipictors/v2/plans/plans_screen.dart';
 import 'package:aipictors/v2/post/my_posts_screen.dart';
@@ -115,7 +116,7 @@ class _MyPageScreenState extends State<MyPageScreen> {
     try {
       final data = await Api.query(r'''
 query AppMyRecentWorks($where: WorksWhereInput) {
-  works(offset: 0, limit: 8, where: $where) { id title rating isSensitive accessType createdAt smallThumbnailImageURL likesCount }
+  works(offset: 0, limit: 8, where: $where) { id title rating isSensitive isStoreSafe accessType createdAt smallThumbnailImageURL likesCount }
 }''', variables: {
         'where': {
           'userId': userId,
@@ -127,14 +128,19 @@ query AppMyRecentWorks($where: WorksWhereInput) {
           'beforeCreatedAt': DateTime.utc(2099).toIso8601String(),
         },
       });
-      if (mounted) setState(() => _recentWorks = data.list('works').where(isAllowedInApp).toList());
+      if (mounted) setState(() => _recentWorks = data.list('works').where(isWorkAllowedInApp).toList());
     } on ApiException {
       if (mounted) setState(() => _recentWorks = const []);
     }
   }
 
   /// メニューの一覧。表示と検索の両方で使う（keywords は内容・読み・別名）
-  List<MyPageMenuGroup> _groups(Map<String, dynamic> u) {
+  /// Android 版で開けない画面の項目は並べない
+  List<MyPageMenuGroup> _groups(Map<String, dynamic> u) => [
+        for (final g in _allGroups(u)) MyPageMenuGroup(g.ja, g.en, g.items.where((i) => i.path == null || !StorePolicy.isBlockedPath(i.path!)).toList()),
+      ];
+
+  List<MyPageMenuGroup> _allGroups(Map<String, dynamic> u) {
     final id = u.str('id');
     return [
       MyPageMenuGroup('作品', 'Works', [
@@ -160,11 +166,11 @@ query AppMyRecentWorks($where: WorksWhereInput) {
         const MyPageMenuItem(Icons.casino_outlined, 'スペシャル枠ガチャ', 'Frame gacha', path: '/gacha', keywords: ['ガチャ', 'がちゃ', 'くじ', '枠', 'gacha', 'lottery', 'frame']),
         const MyPageMenuItem(Icons.emoji_events_outlined, '実績', 'Achievements', path: '/achievements', keywords: ['じっせき', 'バッジ', '称号', 'トロフィー', 'badge', 'trophy']),
       ]),
-      const MyPageMenuGroup('コミュニティ', 'Community', [
-        MyPageMenuItem(Icons.mail_outline_rounded, 'メッセージ', 'Messages', path: '/messages', keywords: ['DM', 'ダイレクトメッセージ', 'チャット', 'message', 'chat']),
-        MyPageMenuItem(Icons.campaign_outlined, 'お知らせ', 'News', path: '/releases', keywords: ['おしらせ', 'リリース', '更新', '新機能', 'release', 'update', 'news']),
-        MyPageMenuItem(Icons.celebration_outlined, 'イベント', 'Events', path: '/events', keywords: ['企画', 'きかく', 'コンテスト', 'お題', 'event', 'contest', 'theme']),
-        MyPageMenuItem(Icons.hub_outlined, 'モデル', 'Models', path: '/models', keywords: ['AIモデル', 'チェックポイント', '生成', 'model', 'checkpoint']),
+      MyPageMenuGroup('コミュニティ', 'Community', [
+        const MyPageMenuItem(Icons.mail_outline_rounded, 'メッセージ', 'Messages', path: '/messages', keywords: ['DM', 'ダイレクトメッセージ', 'チャット', 'message', 'chat']),
+        const MyPageMenuItem(Icons.campaign_outlined, 'お知らせ', 'News', path: '/releases', keywords: ['おしらせ', 'リリース', '更新', '新機能', 'release', 'update', 'news']),
+        const MyPageMenuItem(Icons.celebration_outlined, 'イベント', 'Events', path: '/events', keywords: ['企画', 'きかく', 'コンテスト', 'お題', 'event', 'contest', 'theme']),
+        if (StorePolicy.allowsGeneration) const MyPageMenuItem(Icons.hub_outlined, 'モデル', 'Models', path: '/models', keywords: ['AIモデル', 'チェックポイント', '生成', 'model', 'checkpoint']),
       ]),
       const MyPageMenuGroup('サポート', 'Support', [
         MyPageMenuItem(Icons.support_agent_rounded, 'お問い合わせ', 'Contact us', path: '/support/chat', keywords: ['問い合わせ', 'といあわせ', '要望', '不具合', 'バグ', 'contact', 'feedback', 'bug']),
@@ -175,7 +181,7 @@ query AppMyRecentWorks($where: WorksWhereInput) {
         MyPageMenuItem(Icons.map_outlined, 'ロードマップ', 'Roadmap', path: '/roadmap', keywords: ['予定', 'よてい', '今後', '開発', 'roadmap', 'plan']),
       ]),
       MyPageMenuGroup('アカウント', 'Account', [
-        MyPageMenuItem(Icons.workspace_premium_outlined, 'プラン', 'Plan', onTap: () => Nav.plans(context), keywords: const ['有料プラン', 'プレミアム', 'サブスク', '加入', '解約', 'premium', 'subscription', 'pass']),
+        if (StorePolicy.allowsSubscription) MyPageMenuItem(Icons.workspace_premium_outlined, 'プラン', 'Plan', onTap: () => Nav.plans(context), keywords: const ['有料プラン', 'プレミアム', 'サブスク', '加入', '解約', 'premium', 'subscription', 'pass']),
         MyPageMenuItem(Icons.monetization_on_outlined, 'コインを購入', 'Buy coins', onTap: () => showCoinShopSheet(context), searchOnly: true, keywords: const ['コイン', 'こいん', '買う', 'チャージ', '課金', 'coin', 'coins', 'buy', 'shop']),
         const MyPageMenuItem(Icons.badge_outlined, 'プロフィールを編集', 'Edit profile', path: '/settings/profile', keywords: ['プロフィール', '名前', 'なまえ', 'アイコン', 'ヘッダー', '自己紹介', 'profile', 'name', 'icon', 'bio']),
         MyPageMenuItem(Icons.chat_bubble_outline_rounded, 'ステータス', 'Status', onTap: () => showStatusSheet(context), keywords: const ['吹き出し', 'ふきだし', 'ひとこと', '今なにしてる', 'status', 'balloon']),
@@ -265,7 +271,7 @@ query AppMyRecentWorks($where: WorksWhereInput) {
         body: LoginRequiredView(
           icon: Icons.person_rounded,
           title: 'ログインして始めよう',
-          message: '作品へのいいね・コメント・フォロー、画像生成、推しなど、すべての機能が使えるようになります。',
+          message: StorePolicy.allowsGeneration ? '作品へのいいね・コメント・フォロー、画像生成、推しなど、すべての機能が使えるようになります。' : '作品へのいいね・コメント・フォロー、推しなど、すべての機能が使えるようになります。',
           onLogin: () => Nav.login(context),
         ),
       );
@@ -326,7 +332,8 @@ class _ProfileCard extends StatelessWidget {
             Text(label, style: TextStyle(color: context.muted, fontSize: 11)),
           ]),
         );
-    final header = user.strOrNull('headerImageUrl');
+    // Android 版はヘッダー画像を出さない（作品の画像が使われることが多い）
+    final header = StorePolicy.allowsUserHeaderImage ? user.strOrNull('headerImageUrl') : null;
     // 装飾の枠は箱の中に収めて描くので、そのぶん大きく取って顔の大きさをそろえる
     final avatarSize = UserAvatar.hasDecoration(UserSummary.fromJson(user).avatarFrame) ? 96.0 : 72.0;
     return Padding(
@@ -380,6 +387,8 @@ class _PlanAndCoins extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
       child: Row(children: [
+        // Android 版はサブスクの案内を出さず、コインだけ
+        if (StorePolicy.allowsSubscription) ...[
         Expanded(
           child: Pressable(
             onTap: () => Nav.plans(context),
@@ -399,6 +408,7 @@ class _PlanAndCoins extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 10),
+        ],
         Expanded(
           child: Pressable(
             scale: 0.99,

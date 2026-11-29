@@ -1,5 +1,6 @@
 import 'package:aipictors/v2/achievements/achievements_api.dart';
 import 'package:aipictors/v2/albums/album_api.dart' show allowedThumbnail, isAllowedInApp;
+import 'package:aipictors/v2/core/store_policy.dart';
 import 'package:aipictors/v2/core/api.dart';
 import 'package:aipictors/v2/core/models.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -107,7 +108,8 @@ class UserProfile {
       iconUrl: clean(u.strOrNull('iconUrl')),
       avatarFrame: AvatarFrame.fromJson(u.obj('avatarFrame')),
       statusText: clean(u.strOrNull('statusText')),
-      headerImageUrl: clean(u.strOrNull('headerImageUrl')),
+      // Android 版はヘッダー画像を出さない（作品の画像が使われることが多く、作品の安全判定の外）
+      headerImageUrl: StorePolicy.allowsUserHeaderImage ? clean(u.strOrNull('headerImageUrl')) : null,
       headerFrameSlug: clean(u.obj('headerFrame')?.strOrNull('slug')),
       biography: u.str('biography').trim(),
       enBiography: u.str('enBiography').trim(),
@@ -361,7 +363,7 @@ query UserAlbums($userId: ID!, $offset: Int!, $limit: Int!) {
         .map((a) => AlbumSummary(
               id: a.str('id'),
               title: a.str('title'),
-              thumbnailUrl: a.strOrNull('thumbnailImageURL'),
+              thumbnailUrl: allowedThumbnail(a, 'thumbnailImageURL'),
               worksCount: a.integer('worksCount'),
             ))
         .toList();
@@ -552,6 +554,7 @@ query SuggestedFollowUsers($userId: ID, $limit: Int) {
       id
       rating
       isSensitive
+      isStoreSafe
       smallThumbnailImageURL
     }
   }

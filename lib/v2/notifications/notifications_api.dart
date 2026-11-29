@@ -170,7 +170,7 @@ class NotificationsApi {
   /// タブのバッジ。アプリのどこからでも読む
   static final unread = ValueNotifier<int>(0);
 
-  static const _work = 'work { id title enTitle rating isSensitive smallThumbnailImageURL }';
+  static const _work = 'work { id title enTitle rating isSensitive isStoreSafe smallThumbnailImageURL }';
   static const _user = 'user { $userSummaryFields }';
 
   static const _list = '''

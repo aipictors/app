@@ -1,4 +1,5 @@
 import 'package:aipictors/v2/settings/coins_screen.dart';
+import 'package:aipictors/v2/core/store_policy.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 // 2026-11-24 12:00 JST
@@ -8,6 +9,10 @@ CoinLedgerRow _row(int id, String kind, int delta, {String coinType = 'FREE', St
     CoinLedgerRow(id: id, coinType: coinType, delta: delta, kind: kind, reason: reason, source: source, createdAt: at);
 
 void main() {
+  // flutter test は Android として動くので、iOS と同じ表示で確かめる（Android 版の分岐は store_strict_test.dart）
+  setUp(() => StorePolicy.debugStrict = false);
+  tearDown(() => StorePolicy.debugStrict = null);
+
   test('日時は秒・ミリ秒・文字列を秒にそろえる', () {
     expect(coinUnixSeconds(_now), _now);
     expect(coinUnixSeconds(_now * 1000), _now);

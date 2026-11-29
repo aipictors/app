@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:aipictors/v2/core/api.dart';
 import 'package:aipictors/v2/core/design.dart';
 import 'package:aipictors/v2/core/l10n.dart';
+import 'package:aipictors/v2/core/store_policy.dart';
 import 'package:aipictors/v2/settings/settings_widgets.dart';
 import 'package:aipictors/v2/widgets/common.dart';
 import 'package:flutter/material.dart';
@@ -47,6 +48,12 @@ class LeaveSurveyReason {
 
 enum LeaveSurveyKind { subscription, account }
 
+/// Android 版には生成が無いので、生成についての理由・選択肢は出さない
+bool _aboutGeneration((String, String) label) => StorePolicy.strict && RegExp(r'生成|i2i|generat', caseSensitive: false).hasMatch('${label.$1} ${label.$2}');
+
+/// この質問で出す選択肢
+List<LeaveSurveyOption> visibleOptions(LeaveSurveyGroup g) => g.options.where((o) => !_aboutGeneration(o.label)).toList();
+
 String _t((String, String) text) => tr(text.$1, text.$2);
 
 /// 答え（画面の状態）
@@ -59,7 +66,8 @@ class LeaveSurveyAnswer extends ChangeNotifier {
   final text = TextEditingController();
   final improvement = TextEditingController();
 
-  List<LeaveSurveyReason> get reasons => kind == LeaveSurveyKind.subscription ? subscriptionLeaveReasons : accountLeaveReasons;
+  List<LeaveSurveyReason> get reasons =>
+      (kind == LeaveSurveyKind.subscription ? subscriptionLeaveReasons : accountLeaveReasons).where((r) => !_aboutGeneration(r.label)).toList();
 
   LeaveSurveyReason? get selected {
     for (final r in reasons) {
@@ -70,6 +78,7 @@ class LeaveSurveyAnswer extends ChangeNotifier {
 
   List<LeaveSurveyGroup> get visibleGroups => (selected?.groups ?? [])
       .where((g) => g.showIf == null || (choices[g.showIf!.$1]?.contains(g.showIf!.$2) ?? false))
+      .where((g) => visibleOptions(g).isNotEmpty)
       .toList();
 
   /// 追加質問のうち、まだ 1 つも選んでいないもの（どれも必須）
@@ -211,7 +220,7 @@ class LeaveSurveyFields extends StatelessWidget {
                   ])),
                   const SizedBox(height: Ds.s6),
                   Wrap(spacing: Ds.s6, runSpacing: Ds.s6, children: [
-                    for (final o in g.options)
+                    for (final o in visibleOptions(g))
                       AppChip(_t(o.label), selected: answer.choices[g.id]?.contains(o.value) ?? false, onTap: () => answer.toggle(g.id, o.value)),
                   ]),
                   const SizedBox(height: Ds.s12),

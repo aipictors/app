@@ -46,7 +46,7 @@ const _workQuery = '''
 query AppWork(\$id: ID!) {
   viewer { id user { id } }
   work(id: \$id) {
-    id title enTitle description enDescription type rating isSensitive createdAt likesCount commentsCount viewsCount
+    id title enTitle description enDescription type rating isSensitive isStoreSafe createdAt likesCount commentsCount viewsCount
     isLiked isCommentsEditable isGeneration accessType isBookmarked isMyRecommended isTagEditable
     style isPromotion relatedUrl strength otherGenerationParams
     dailyRanking weeklyRanking monthlyRanking
@@ -69,8 +69,8 @@ query AppWorkExtras(\$id: ID!) {
   work(id: \$id) {
     id
     album { id title description }
-    nextWork { id title rating isSensitive smallThumbnailImageURL }
-    previousWork { id title rating isSensitive smallThumbnailImageURL }
+    nextWork { id title rating isSensitive isStoreSafe smallThumbnailImageURL }
+    previousWork { id title rating isSensitive isStoreSafe smallThumbnailImageURL }
     botEvaluation {
       cutenessScore coolnessScore beautyScore originalityScore compositionScore
       colorScore detailScore consistencyScore overallScore comment personality
@@ -145,9 +145,9 @@ class _WorkScreenState extends State<WorkScreen> {
         setState(() => _error = tr('作品を読み込めませんでした', "Couldn't load this work"));
         return;
       }
-      // R18 はどの版でも、Android 版は全年齢でない作品・センシティブの欄の作品も開かない
-      if (!AppContentFilter.allows(w.str('rating')) || (StorePolicy.strict && w.boolean('isSensitive'))) {
-        setState(() => _error = tr('この作品は表示できません', "This work can't be shown"));
+      // R18 はどの版でも、Android 版は全年齢でない作品・センシティブの欄の作品・サーバーが安全と判定していない作品も開かない
+      if (!AppContentFilter.allowsWork(w)) {
+        setState(() => _error = StorePolicy.strict ? tr('この作品はアプリでは表示できません', "This work can't be shown in the app") : tr('この作品は表示できません', "This work can't be shown"));
         return;
       }
       setState(() {
@@ -364,7 +364,9 @@ query AppWorkTagWorks(\$where: WorksWhereInput) {
     if (!_recommended) {
       final pass = _passType;
       if (pass != 'LITE' && pass != 'STANDARD' && pass != 'PREMIUM') {
-        context.toast(tr('作品を推薦して、注目度をアップできます！Aipictors＋ユーザのみ対応しています', 'Recommend works to boost their visibility. Available to Aipictors+ users only.'));
+        context.toast(StorePolicy.allowsSubscription
+            ? tr('作品を推薦して、注目度をアップできます！Aipictors＋ユーザのみ対応しています', 'Recommend works to boost their visibility. Available to Aipictors+ users only.')
+            : tr('推薦はアプリでは使えません', 'Recommending isn\'t available in the app'));
         return;
       }
       if (pass == 'LITE' && !_isMine) {
@@ -568,10 +570,11 @@ query AppWorkTagWorks(\$where: WorksWhereInput) {
     final isVideo = w.str('type') == 'VIDEO' && (w.strOrNull('url') ?? '').isNotEmpty;
     final isNovel = w.str('type') == 'NOVEL' || w.str('type') == 'COLUMN';
     // Web と同じく、返ってきた生成情報があれば出す（非公開は API が返さない。作者本人には返る）
-    final hasGenerationInfo = _GenerationInfo.hasAny(w);
+    // Android 版は生成情報（プロンプトなど）を出さない（生成への入口になるため）
+    final hasGenerationInfo = StorePolicy.allowsGeneration && _GenerationInfo.hasAny(w);
     final tags = _tags;
     // 前後の作品も、アプリで出せる年齢区分のものだけ
-    bool shown(Map<String, dynamic>? x) => x != null && AppContentFilter.allows(x.str('rating')) && !(StorePolicy.strict && x.boolean('isSensitive'));
+    bool shown(Map<String, dynamic>? x) => AppContentFilter.allowsWork(x);
     final newer = shown(_extras.obj('nextWork')) ? _extras.obj('nextWork') : null;
     final older = shown(_extras.obj('previousWork')) ? _extras.obj('previousWork') : null;
     final album = _extras.obj('album');
@@ -614,7 +617,7 @@ query AppWorkTagWorks(\$where: WorksWhereInput) {
                         ),
                         const SizedBox(height: 14),
                         // Aipictors で生成した作品は、生成情報を生成画面に読み込める（Web の work-article.tsx の「参照生成する」）
-                        if (w.boolean('isGeneration')) ...[
+                        if (w.boolean('isGeneration') && StorePolicy.allowsGeneration) ...[
                           ReferenceGenerateButton(workId: w.str('id'), title: _title(w), thumbnailUrl: w.strOrNull('largeThumbnailImageURL') ?? w.strOrNull('imageURL')),
                           const SizedBox(height: 14),
                         ],
@@ -734,7 +737,7 @@ query AppWorkTagWorks(\$where: WorksWhereInput) {
                               ),
                           ]),
                         ],
-                        if (_isMine && w.str('promptAccessType') == 'PRIVATE') ...[
+                        if (_isMine && w.str('promptAccessType') == 'PRIVATE' && StorePolicy.allowsGeneration) ...[
                           const SizedBox(height: 14),
                           Row(children: [
                             Icon(Icons.shield_outlined, size: 18, color: context.muted),
