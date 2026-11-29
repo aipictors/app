@@ -61,8 +61,8 @@ String? videoPickError({required String path, required int bytes, required Durat
     );
   }
   if (duration <= Duration.zero) return tr('動画の長さを読み取れませんでした', 'Couldn\'t read the video length');
-  // Web は video.duration > 上限 で弾く（ちょうど上限は通す）
-  if (duration.inMilliseconds > limits.maxDurationSeconds * 1000) {
+  // Web と同じく上限に 1 秒の余裕を持たせる（「30秒」で書き出した動画も 30.03 秒のように少し長いことが多い）
+  if (duration.inMilliseconds > (limits.maxDurationSeconds + videoDurationToleranceSeconds) * 1000) {
     return tr(
       'この動画は${formatVideoDuration(duration)}です。${limits.maxDurationSeconds}秒までの動画を選んでください',
       'This video is ${formatVideoDuration(duration)}. Choose one up to ${limits.maxDurationSeconds} seconds',
@@ -71,8 +71,10 @@ String? videoPickError({required String path, required int bytes, required Durat
   return null;
 }
 
-/// Web と同じく秒は切り上げて送る
-int videoDurationSecondsOf(Duration d) => (d.inMilliseconds / 1000).ceil();
+const videoDurationToleranceSeconds = 1;
+
+/// Web と同じく 1 秒未満は切り捨てて送る（30.03 秒 → 30 秒。1 秒未満の動画は 1 秒）
+int videoDurationSecondsOf(Duration d) => d.inMilliseconds <= 0 ? 0 : (d.inMilliseconds ~/ 1000).clamp(1, 1 << 30);
 
 /// サムネイルを選ぶ帯に並べるコマの時刻（両端を含めて等間隔、最後は終わりの少し手前）
 List<Duration> stripFrameTimes(Duration duration, int count) {

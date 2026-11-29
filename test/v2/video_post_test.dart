@@ -21,7 +21,12 @@ void main() {
 
   group('選んだ時点の判定', () {
     final free = VideoUploadLimits.of(null);
-    String? check(String path, int bytes, int ms) => videoPickError(path: path, bytes: bytes, duration: Duration(milliseconds: ms), limits: free);
+    String? check(String path, int bytes, int ms) => videoPickError(
+      path: path,
+      bytes: bytes,
+      duration: Duration(milliseconds: ms),
+      limits: free,
+    );
 
     test('MP4・MOV は通し、ほかは形式で弾く', () {
       expect(check('/a/b.mp4', 1000, 5000), isNull);
@@ -39,19 +44,23 @@ void main() {
       expect(e, contains('32MB'));
     });
 
-    test('長さはちょうど上限まで通し、超えると長さと上限を伝える', () {
+    test('長さは上限 + 1 秒まで通し、超えると長さと上限を伝える', () {
       expect(check('a.mp4', 1, 30000), isNull);
-      final e = check('a.mp4', 1, 30400)!;
-      expect(e, contains('30.4'));
+      expect(check('a.mp4', 1, 30030), isNull);
+      expect(check('a.mp4', 1, 31000), isNull);
+      final e = check('a.mp4', 1, 31400)!;
+      expect(e, contains('31.4'));
       expect(e, contains('30'));
       expect(videoPickError(path: 'a.mp4', bytes: 1, duration: const Duration(seconds: 45), limits: VideoUploadLimits.of('STANDARD')), isNull);
     });
 
     test('長さが読めない動画は弾く', () => expect(check('a.mp4', 1, 0), isNotNull));
 
-    test('送る秒数は切り上げ（Web の Math.ceil）', () {
-      expect(videoDurationSecondsOf(const Duration(milliseconds: 12001)), 13);
+    test('送る秒数は 1 秒未満を切り捨て（Web と同じ）', () {
+      expect(videoDurationSecondsOf(const Duration(milliseconds: 30030)), 30);
       expect(videoDurationSecondsOf(const Duration(seconds: 12)), 12);
+      expect(videoDurationSecondsOf(const Duration(milliseconds: 400)), 1);
+      expect(videoDurationSecondsOf(Duration.zero), 0);
     });
   });
 
