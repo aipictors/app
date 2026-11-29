@@ -1,3 +1,4 @@
+import 'package:aipictors/v2/core/store_policy.dart';
 import 'package:aipictors/v2/core/api.dart';
 import 'package:flutter/foundation.dart';
 
@@ -16,6 +17,9 @@ class PagedController<T> extends ChangeNotifier {
   final List<T> items = [];
   bool isLoading = false;
   bool isRefreshing = false;
+  /// 何ページ続けて空なら終わりにするか（Android 版は除いた作品のぶん空のページが出る）
+  static int get emptyPagesBeforeEnd => StorePolicy.strict ? 4 : 1;
+
   bool hasMore = true;
   String? error;
   int _offset = 0;
@@ -33,9 +37,15 @@ class PagedController<T> extends ChangeNotifier {
     _notify();
     final generation = _generation;
     try {
-      final page = await fetch(_offset, pageSize);
+      var page = await fetch(_offset, pageSize);
       if (generation != _generation) return;
       _offset += pageSize;
+      // Android 版は安全でない作品を除くので、1 ページまるごと消えても続きがあることがある。空のページが続くまで先を読む
+      for (var i = 1; page.isEmpty && i < emptyPagesBeforeEnd; i++) {
+        page = await fetch(_offset, pageSize);
+        if (generation != _generation) return;
+        _offset += pageSize;
+      }
       final seen = idOf == null ? null : items.map(idOf!).toSet();
       for (final item in page) {
         if (seen != null && !seen.add(idOf!(item))) continue;

@@ -112,7 +112,7 @@ class HelpGuide {
   final List<({String id, HelpText label})> groups;
   final List<HelpSection> sections;
 
-  /// Android 版の章：生成・有料プランの章を除き、残りの章の生成・プランの言葉を言い換えるか外す
+  /// Android 版の章：生成・有料プランの章を除き、残りの章の生成・プラン・R18 の言葉を言い換えるか外す
   @visibleForTesting
   static void storeSafe(Map<String, dynamic> j) {
     const dropSections = {'generation', 'plus'};
@@ -122,7 +122,7 @@ class HelpGuide {
     bool bad(Object? t) {
       final m = t is Map ? t : const {};
       final text = '${m['ja'] ?? ''} ${m['en'] ?? ''}';
-      return RegExp(r'生成|有料プラン|プランに入|プランを見る|プランの特典|generat|See plans|With a plan', caseSensitive: false).hasMatch(text);
+      return RegExp(r'生成|有料プラン|プランに入|プランを見る|プランの特典|generat|See plans|With a plan|R18|R-18', caseSensitive: false).hasMatch(text);
     }
     const leads = {
       'quickstart': {

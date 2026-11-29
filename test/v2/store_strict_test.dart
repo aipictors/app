@@ -6,6 +6,7 @@ import 'package:aipictors/providers/home_tab_index_provider.dart';
 import 'package:aipictors/v2/albums/album_api.dart';
 import 'package:aipictors/v2/community/help_screen.dart';
 import 'package:aipictors/v2/core/models.dart';
+import 'package:aipictors/v2/core/paged.dart';
 import 'package:aipictors/v2/core/store_policy.dart';
 import 'package:aipictors/v2/explore/explore_api.dart';
 import 'package:aipictors/v2/requests/requests_api.dart';
@@ -121,6 +122,22 @@ void main() {
       expect(tagThumbnailIfAllAges(_work('7', isStoreSafe: false)), isNull);
     });
 
+    test('除いた作品で 1 ページ空になっても続きを読む（空が 4 ページ続いたら終わり）', () async {
+      final pages = <int, List<String>>{0: ['a'], 24: [], 48: [], 72: ['b']};
+      final calls = <int>[];
+      final c = PagedController<String>(fetch: (offset, limit) async {
+        calls.add(offset);
+        return pages[offset] ?? const [];
+      });
+      await c.loadMore();
+      await c.loadMore();
+      expect(c.items, ['a', 'b']);
+      expect(c.hasMore, isTrue);
+      await c.loadMore();
+      expect(c.hasMore, isFalse);
+      expect(calls, [0, 24, 48, 72, 96, 120, 144, 168]);
+    });
+
     test('リクエストの実績・見本の絵は出さない', () {
       expect(RequestShowcaseItem({'imageUrls': ['https://img/r.webp']}).imageUrls, isEmpty);
       expect(RequestPlan({'sampleImageUrls': ['https://img/s.webp']}).sampleImageUrls, isEmpty);
@@ -137,6 +154,7 @@ void main() {
       expect(text.contains('生成'), isFalse);
       expect(text.contains('有料プラン'), isFalse);
       expect(text.contains('/generation'), isFalse);
+      expect(text.contains('R18'), isFalse);
       expect(ids, containsAll(['quickstart', 'coins', 'requests']));
     });
   });

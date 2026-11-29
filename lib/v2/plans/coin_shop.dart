@@ -152,7 +152,8 @@ class _CoinShopState extends State<_CoinShop> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'ウェブ版（www.aipictors.com）からは購入できます',
+                  // Android 版は Google Play の外での購入へ誘導しない
+                  StorePolicy.strict ? '時間をおいてもう一度お試しください' : 'ウェブ版（www.aipictors.com）からは購入できます',
                   textAlign: TextAlign.center,
                   style: TextStyle(color: context.muted, fontSize: 12),
                 ),
