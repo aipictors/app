@@ -41,4 +41,19 @@ void main() {
     await tester.pumpWidget(wrap(UserRowTile(user: user, viewerId: '10')));
     expect(find.byType(FollowButton), findsNothing);
   });
+
+  testWidgets('投稿者ごとの行: いいね済みの作品にだけハートを出す（件数は出さない）', (tester) async {
+    final user = UserRowData.fromJson({
+      'id': '10',
+      'login': 'p-mei',
+      'name': 'AIもん2',
+      'works': [
+        {'id': '1', 'smallThumbnailImageURL': 'https://example.com/1.webp', 'rating': 'G', 'isStoreSafe': true, 'title': 'a', 'isLiked': true, 'likesCount': 12},
+        {'id': '2', 'smallThumbnailImageURL': 'https://example.com/2.webp', 'rating': 'G', 'isStoreSafe': true, 'title': 'b', 'isLiked': false, 'likesCount': 30},
+      ],
+    });
+    await tester.pumpWidget(wrap(UserRowTile(user: user, viewerId: '1')));
+    expect(find.byIcon(Icons.favorite_rounded), findsOneWidget);
+    expect(find.text('12'), findsNothing);
+  });
 }

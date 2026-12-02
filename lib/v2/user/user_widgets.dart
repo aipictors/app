@@ -219,7 +219,20 @@ class UserRowTile extends StatelessWidget {
                       child: i < user.works.length
                           ? Pressable(
                               onTap: () => Nav.work(context, user.works[i].id),
-                              child: AppImage(user.works[i].imageUrl, radius: 10, memCacheWidth: 300),
+                              child: Stack(fit: StackFit.expand, children: [
+                                AppImage(user.works[i].imageUrl, radius: 10, memCacheWidth: 300),
+                                // いいね済みの作品は、フォロー新着の一覧と同じピンクのハートで見分けられるようにする（件数は出さない）
+                                if (user.works[i].isLiked)
+                                  Positioned(
+                                    right: 4,
+                                    bottom: 4,
+                                    child: Container(
+                                      padding: const EdgeInsets.all(3),
+                                      decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.5), shape: BoxShape.circle),
+                                      child: const Icon(Icons.favorite_rounded, size: 12, color: Ds.pink),
+                                    ),
+                                  ),
+                              ]),
                             )
                           : const SizedBox.shrink(),
                     ),
