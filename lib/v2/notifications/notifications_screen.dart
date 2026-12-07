@@ -12,6 +12,7 @@ import 'package:app_badge_plus/app_badge_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 const _notificationsTabIndex = 3;
 
@@ -334,8 +335,10 @@ class _NotificationRowState extends State<_NotificationRow> {
       return id == null ? null : () => context.push('/users/$id');
     }
     if (item.kind == NotificationKind.request) {
-      final id = item.requestId;
-      return () => context.push(id == null ? '/requests' : '/requests/$id');
+      final target = requestNotificationTarget(item.message, item.requestId);
+      final web = target.webUrl;
+      if (web != null) return () => launchUrl(Uri.parse(web), mode: LaunchMode.inAppBrowserView);
+      return () => context.push(target.appPath!);
     }
     if (item.kind == NotificationKind.coin) {
       return item.message?.startsWith('🏅') == true ? () => context.push('/achievements') : null;
@@ -403,7 +406,7 @@ class _NotificationRowState extends State<_NotificationRow> {
     final muted = TextStyle(color: context.muted, fontSize: 12);
     // 🏅 で始まるお知らせは実績。絵文字はアイコンに置き換える（iOS で豆腐になり、続く文字もずれる）
     final isAchievement = item.message?.startsWith('🏅') == true;
-    final body = (isAchievement ? item.message!.replaceFirst('🏅', '') : item.message)?.trim();
+    final body = (isAchievement ? item.message!.replaceFirst('🏅', '') : notificationBodyText(item.message))?.trim();
     final work = item.work;
     final (icon, iconColor) = isAchievement ? (Icons.emoji_events_rounded, Ds.gold) : _icon;
     final canReply = item.canReply && item.replyTargetCommentId != null && work?.isAdult != true;

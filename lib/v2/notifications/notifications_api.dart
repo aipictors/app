@@ -7,6 +7,36 @@ import 'package:flutter/foundation.dart';
 /// 通知の種類（Web の NotificationPanelKind）
 enum NotificationKind { liked, comment, reply, follow, award, coin, request }
 
+/// LoRA の学習の通知（aipictors-api src/lib/lora-training）。有料リクエストと同じ種別で入り、
+/// 「LoRA「…」」で始まり、文末に開く画面（/models/u/:id か /models/train）が付く（Web の LORA_TRAINING_NOTIFICATION）
+final _loraTrainingNotification = RegExp(r'^LoRA「[\s\S]*?(\/models\/[A-Za-z0-9/_-]+)$');
+
+/// LoRA の学習の通知の文末の画面の場所（学習の通知でなければ null）
+String? loraTrainingNotificationPath(String? message) => message == null ? null : _loraTrainingNotification.firstMatch(message)?.group(1);
+
+/// リクエストの通知を押したときの行き先。[appPath] はアプリの画面、[webUrl] はアプリに画面が無いので Web で開く
+typedef RequestNotificationTarget = ({String? appPath, String? webUrl});
+
+/// リクエストの通知の行き先（Web の toRowHref）。学習の通知は文末の画面、公開リクエスト（ID が - 始まり）は Web、
+/// ID が無い・0 のときは依頼の管理（/requests/0 のような開けない画面へ行かない）
+RequestNotificationTarget requestNotificationTarget(String? message, String? requestId) {
+  final lora = loraTrainingNotificationPath(message);
+  if (lora != null) {
+    // アプリにあるのは学習した LoRA のページだけ。学習の画面（/models/train）などは Web で開く
+    return RegExp(r'^/models/u/[A-Za-z0-9_-]+$').hasMatch(lora) ? (appPath: lora, webUrl: null) : (appPath: null, webUrl: 'https://www.aipictors.com$lora');
+  }
+  final id = requestId?.trim() ?? '';
+  if (id.startsWith('-') && id.length > 1) return (appPath: null, webUrl: 'https://www.aipictors.com/requests/open/${id.substring(1)}');
+  if (id.isEmpty || id == '0' || !RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(id)) return (appPath: '/requests', webUrl: null);
+  return (appPath: '/requests/$id', webUrl: null);
+}
+
+/// 通知に出す文。学習の通知は文末の画面の場所を除く（場所は押したときの行き先に使う）
+String? notificationBodyText(String? message) {
+  final lora = loraTrainingNotificationPath(message);
+  return lora == null ? message : message!.substring(0, message.length - lora.length).trim();
+}
+
 /// 未読の数（種類ごと）
 class UnreadCounts {
   const UnreadCounts({this.liked = 0, this.comment = 0, this.reply = 0, this.follow = 0, this.award = 0, this.message = 0, this.moderation = 0, this.request = 0});

@@ -4,12 +4,14 @@ import 'package:aipictors/v2/core/store_policy.dart';
 import 'package:aipictors/v2/core/design.dart';
 import 'package:aipictors/v2/core/l10n.dart';
 import 'package:aipictors/v2/generation/generation_screen.dart';
+import 'package:aipictors/v2/notifications/notifications_api.dart';
 import 'package:aipictors/widgets/dialog/notification_dialog.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:app_badge_plus/app_badge_plus.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:url_launcher/url_launcher.dart';
 // import 'package:sentry_flutter/sentry_flutter.dart';
 
 typedef Listener = void Function(
@@ -86,8 +88,18 @@ void _open(BuildContext context, WidgetRef ref, String? type, String url) {
       Ds.tap();
       GenerationScreen.openHistory.value++;
       tabs.update(2);
-    case 'ranking' || 'request' when url.startsWith('/works/') || url.startsWith('/requests/'):
+    case 'ranking' when url.startsWith('/works/'):
       context.push(url);
+    // 公開リクエスト（/requests/open/N）や /requests/0 はアプリで開けないので、通知の行と同じ行き先にする
+    case 'request' when url.startsWith('/requests/'):
+      final rest = url.substring('/requests/'.length);
+      final target = requestNotificationTarget(null, rest.startsWith('open/') ? '-${rest.substring(5)}' : rest);
+      final web = target.webUrl;
+      if (web != null) {
+        launchUrl(Uri.parse(web), mode: LaunchMode.inAppBrowserView);
+      } else {
+        context.push(target.appPath!);
+      }
     default:
       // 中身のある Push を開いたら通知タブへ
       tabs.update(3);
