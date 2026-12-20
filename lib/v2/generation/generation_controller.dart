@@ -485,12 +485,12 @@ class GenController extends ChangeNotifier {
     final basePrompt = s.prompt.trim().isEmpty ? GenRules.randomPrompts[math.Random().nextInt(GenRules.randomPrompts.length)] : s.prompt.trim();
     final prompt = s.composePrompt(basePrompt);
     final modelName = s.userCheckpoint?.checkpointName ?? m.name;
-    final steps = (s.steps > GenRules.maxSteps || s.steps < GenRules.minSteps) ? GenRules.maxSteps : s.steps;
     final count = imagesPerRequest;
     final taskCount = math.max(1, s.generationCount);
     final generationType = s.generationType(isPaid: v.isPaid);
     final isFlux = s.userCheckpoint == null && m.isFlux;
     final isGemini = s.userCheckpoint == null && m.isGemini;
+    final steps = GenRules.sendSteps(s.steps, isFlux: isFlux);
     final size = GenSize.parse(s.sizeType);
 
     submitting = true;
@@ -530,7 +530,8 @@ class GenController extends ChangeNotifier {
                 'negativePrompt': StorePolicy.withSafetyNegative(s.negativePrompt),
                 'seed': seed,
                 'steps': steps,
-                'scale': s.scale,
+                // Flux の入力は整数
+                'scale': s.scale.round(),
                 'sizeType': s.sizeType,
                 'modelName': modelName,
               },

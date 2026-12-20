@@ -798,7 +798,7 @@ class GenResult {
   bool isProtected;
   final String prompt;
   final String negativePrompt;
-  final int scale;
+  final double scale;
   final int steps;
   final String sampler;
   final String? scheduler;
@@ -844,7 +844,7 @@ class GenResult {
       isProtected: j.boolean('isProtected'),
       prompt: j.str('prompt'),
       negativePrompt: j.str('negativePrompt'),
-      scale: j.integer('scale', 7),
+      scale: j.number('scale', 7),
       steps: j.integer('steps', 20),
       sampler: j.str('sampler'),
       scheduler: j.strOrNull('scheduler'),

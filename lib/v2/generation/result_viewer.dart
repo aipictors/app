@@ -3,6 +3,7 @@ import 'package:aipictors/v2/core/design.dart';
 import 'package:aipictors/v2/core/l10n.dart';
 import 'package:aipictors/v2/generation/generation_api.dart';
 import 'package:aipictors/v2/generation/generation_controller.dart';
+import 'package:aipictors/v2/generation/generation_settings.dart';
 import 'package:aipictors/v2/generation/generation_sheets.dart';
 import 'package:aipictors/v2/generation/model_picker.dart';
 import 'package:aipictors/v2/widgets/common.dart';
@@ -465,7 +466,7 @@ class _InfoSheet extends StatelessWidget {
       (tr('種類', 'Type'), typeLabel(r.modelType)),
       (tr('サイズ', 'Size'), '${r.width > 0 ? r.width : size.width} × ${r.height > 0 ? r.height : size.height}${r.isHighRes ? tr('（高解像度）', ' (high-res)') : ''}'),
       ('Steps', '${r.steps}'),
-      ('Scale', '${r.scale}'),
+      ('Scale', GenRules.scaleLabel(r.scale)),
       ('Sampler', r.sampler),
       ('Seed', '${r.seed}'),
       ('Clip Skip', '${r.clipSkip}'),

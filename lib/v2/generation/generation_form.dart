@@ -786,7 +786,7 @@ class _GenerationFormState extends State<GenerationForm> {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'Steps ${s.steps} ・ Scale ${s.scale} ・ ${s.seed == -1 ? tr('Seed ランダム', 'Seed random') : 'Seed ${s.seed}'}',
+                      'Steps ${s.steps} ・ Scale ${GenRules.scaleLabel(s.scale)} ・ ${s.seed == -1 ? tr('Seed ランダム', 'Seed random') : 'Seed ${s.seed}'}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(fontSize: 12, color: context.muted),
@@ -825,6 +825,16 @@ class _GenerationFormState extends State<GenerationForm> {
                                   x.scheduler = null;
                                 }),
                               ),
+                              // Illustrious 系で 28 回とほぼ同じ絵のまま、GPU 時間は 28 回の約 4 割
+                              ActionChip(
+                                label: Text(tr('高速', 'Fast')),
+                                onPressed: () => s.update((x) {
+                                  x.scale = 6;
+                                  x.steps = 12;
+                                  x.sampler = GenRules.defaultSampler;
+                                  x.scheduler = null;
+                                }),
+                              ),
                               ActionChip(
                                 label: Text(tr('turbo・lightning 用', 'For turbo/lightning')),
                                 onPressed: () => s.update((x) {
@@ -838,21 +848,25 @@ class _GenerationFormState extends State<GenerationForm> {
                           ),
                         _SliderRow(
                           title: 'Steps',
-                          help: tr('描き込みの回数。多いほど細かくなり、時間がかかります', 'Number of steps. More adds detail but takes longer'),
+                          help: tr(
+                            '描き込みの回数。多いほど細かくなり、時間がかかります。31 以上は、かかる時間に合わせて消費コインが増えます${isFlux ? '（Flux は 30 まで）' : ''}',
+                            'Number of steps. More adds detail but takes longer. Above 30, coins increase with the time it takes${isFlux ? ' (Flux up to 30)' : ''}',
+                          ),
                           value: s.steps.toDouble(),
                           min: GenRules.minSteps.toDouble(),
-                          max: GenRules.maxSteps.toDouble(),
+                          max: (isFlux ? GenRules.fluxMaxSteps : GenRules.maxSteps).toDouble(),
                           label: '${s.steps}',
                           onChanged: (v) => s.update((x) => x.steps = v.round()),
                         ),
                         _SliderRow(
                           title: 'Scale',
                           help: tr('プロンプトにどれだけ従うか', 'How closely to follow the prompt'),
-                          value: s.scale.toDouble(),
-                          min: GenRules.minScale.toDouble(),
-                          max: GenRules.maxScale.toDouble(),
-                          label: '${s.scale}',
-                          onChanged: (v) => s.update((x) => x.scale = v.round()),
+                          value: s.scale,
+                          min: GenRules.minScale,
+                          max: GenRules.maxScale,
+                          divisions: 140,
+                          label: GenRules.scaleLabel(s.scale),
+                          onChanged: (v) => s.update((x) => x.scale = GenRules.normalizeScale(v)),
                         ),
                         if (!isFlux) ...[
                           _PickerRow(
@@ -1314,8 +1328,11 @@ class _SliderRow extends StatelessWidget {
     required this.max,
     required this.label,
     required this.onChanged,
+    this.divisions,
   });
 
+  /// 刻みの数（省略は 1 刻み）
+  final int? divisions;
   final String title;
   final String help;
   final double value;
@@ -1361,7 +1378,7 @@ class _SliderRow extends StatelessWidget {
               value: value.clamp(min, max),
               min: min,
               max: max,
-              divisions: (max - min).round(),
+              divisions: divisions ?? (max - min).round(),
               onChanged: (v) {
                 if (v.round() != value.round()) Ds.tap();
                 onChanged(v);

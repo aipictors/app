@@ -15,9 +15,56 @@ class GenRules {
   static const defaultModelId = '1';
   static const defaultPrompt = 'masterpiece, best quality, extremely detailed, anime, girl, skirt';
   static const minSteps = 4;
-  static const maxSteps = 30;
-  static const minScale = 1;
-  static const maxScale = 15;
+  static const maxSteps = 50;
+
+  /// 今までの値段のままで使えるステップ数（サーバーの standardImageGenerationSteps と同じ）
+  static const standardSteps = 30;
+
+  /// Flux のステップ数の上限（サーバーの Flux の依頼は 30 まで）
+  static const fluxMaxSteps = 30;
+  static const minScale = 1.0;
+  static const maxScale = 15.0;
+
+  /// CFG の刻み（0.1）
+  static const scaleStep = 0.1;
+
+  /// 0.1 刻みにそろえて範囲に収める（7.30000000000001 のような誤差を残さない）
+  static double normalizeScale(num value) => ((value / scaleStep).round() / 10).clamp(minScale, maxScale).toDouble();
+
+  /// 画面に出す CFG（整数なら小数点なし）
+  static String scaleLabel(double value) => value == value.roundToDouble() ? value.toStringAsFixed(0) : value.toStringAsFixed(1);
+
+  /// 保存データ・API の CFG（int でも double でも読む）
+  static double? parseScale(Object? value) => value is num ? normalizeScale(value) : null;
+
+  /// 送るステップ数（範囲外は上限に戻す。Flux は 30 まで）
+  static int sendSteps(int steps, {required bool isFlux}) {
+    final normal = (steps > maxSteps || steps < minSteps) ? maxSteps : steps;
+    return isFlux ? math.min(fluxMaxSteps, normal) : normal;
+  }
+
+  /// ステップ数の倍率（サーバーの getGenerationStepsCoinMultiplier と同じ）。
+  /// 30 までは 1 倍、超えた分は生成時間に合わせて増やす（40 段 = 4/3 倍、50 段 = 5/3 倍）。
+  /// 生成サーバーが決まった段数で回すモデルは 1 倍、公式の MOSS Image は 40 段まで
+  static double stepsCoinMultiplier({required String modelName, required int steps, bool isUserCheckpoint = false}) {
+    var s = math.min(maxSteps, math.max(1, steps));
+    if (!isUserCheckpoint) {
+      final name = _coinModelBaseName(modelName);
+      if (_fixedStepsModel.hasMatch(name)) return 1;
+      if (RegExp(r'^moss[_-]image$', caseSensitive: false).hasMatch(name)) s = math.min(40, s);
+    }
+    return math.max(1, s / standardSteps);
+  }
+
+  static final _fixedStepsModel = RegExp(r'^(z[_-]?image[_-]?turbo|cyberrealistic[_-]zit.*|krea2.*|moss[_-]jibmix.*|anima[_-]turbo)$', caseSensitive: false);
+
+  static String _coinModelBaseName(String modelName) {
+    final last = modelName.trim().split('/').last;
+    return last.replaceAll(RegExp(r'\s*\[[0-9a-f]{8,64}\]$', caseSensitive: false), '').replaceAll(RegExp(r'\.(safetensors|ckpt)$', caseSensitive: false), '');
+  }
+
+  /// 1 枚のコインにステップ数の倍率を掛ける（サーバーと同じく小さい桁で丸めてから切り上げ）
+  static int applyStepsCoin(int coin, double multiplier) => (((coin * multiplier) * 1000).round() / 1000).ceil();
   static const maxPromptLength = 20000;
 
   static const defaultSampler = 'DPM++ 2M';
@@ -297,7 +344,7 @@ class GenSettings extends ChangeNotifier {
   String negativePrompt = 'EasyNegative';
   String sizeType = 'SD1_512_768';
   int steps = 20;
-  int scale = 7;
+  double scale = 7;
   String sampler = GenRules.defaultSampler;
 
   /// Schedule type（null は自動）
@@ -409,7 +456,7 @@ class GenSettings extends ChangeNotifier {
       s.negativePrompt = r.negativePrompt;
       s.sizeType = GenRules.convertSize(GenRules.taskSizeType(r.sizeType, r.width, r.height), s.effectiveType);
       s.steps = r.steps.clamp(GenRules.minSteps, GenRules.maxSteps);
-      s.scale = r.scale.clamp(GenRules.minScale, GenRules.maxScale);
+      s.scale = GenRules.normalizeScale(r.scale);
       final sampler = GenRules.splitSampler(r.sampler);
       s.sampler = sampler.$1;
       s.scheduler = r.scheduler ?? sampler.$2;
@@ -500,8 +547,9 @@ class GenSettings extends ChangeNotifier {
       }
     }
     final multiplier = GenRules.sizeMultiplier(sizeType);
-    if (generationType(isPaid: isPaid) == 'IMAGE_TO_IMAGE') return GenRules.imageEditCoin * multiplier;
-    return GenRules.standardCoin * (highRes ? 2 : 1) * multiplier;
+    final stepsMultiplier = GenRules.stepsCoinMultiplier(modelName: userCheckpoint?.checkpointName ?? key, steps: steps, isUserCheckpoint: userCheckpoint != null);
+    if (generationType(isPaid: isPaid) == 'IMAGE_TO_IMAGE') return GenRules.applyStepsCoin(GenRules.imageEditCoin * multiplier, stepsMultiplier);
+    return GenRules.applyStepsCoin(GenRules.standardCoin * (highRes ? 2 : 1) * multiplier, stepsMultiplier);
   }
 
   int requestCost(ImageModel? model, {required bool isPaid}) => coinPerImage(model, isPaid: isPaid) * imagesFor(model, isPaid: isPaid) * math.max(1, generationCount);
@@ -561,7 +609,8 @@ class GenSettings extends ChangeNotifier {
     negativePrompt = j['negativePrompt']?.toString() ?? negativePrompt;
     sizeType = j['sizeType']?.toString() ?? sizeType;
     steps = (j['steps'] is int ? j['steps'] as int : steps).clamp(GenRules.minSteps, GenRules.maxSteps);
-    scale = (j['scale'] is int ? j['scale'] as int : scale).clamp(GenRules.minScale, GenRules.maxScale);
+    // 昔の保存は整数。小数でも壊れないように num で読む
+    scale = GenRules.parseScale(j['scale']) ?? scale;
     final savedSampler = GenRules.splitSampler(j['sampler']?.toString() ?? sampler);
     sampler = savedSampler.$1;
     final savedScheduler = j['scheduler']?.toString();

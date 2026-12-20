@@ -64,7 +64,7 @@ class RefWork {
   final String? negativePrompt;
   final int? seed;
   final int? steps;
-  final int? scale;
+  final double? scale;
   final String? sampler;
   final String? vae;
   final int? clipSkip;
@@ -93,7 +93,7 @@ class RefWork {
     negativePrompt: _text(j['negativePrompt']),
     seed: _int(j['seed']),
     steps: _int(j['steps']),
-    scale: _int(j['scale']),
+    scale: GenRules.parseScale(j['scale']),
     sampler: _text(j['sampler']),
     vae: _text(j['vae']),
     clipSkip: _int(j['clipSkip']),
@@ -155,7 +155,7 @@ class ReferencePatch {
   /// 元の作品の縦横（モデルの選択肢から一番近い比率を選ぶ）
   final GenSize? size;
   final int? steps;
-  final int? scale;
+  final double? scale;
   final String? sampler;
   final String? scheduler;
   final int? clipSkip;
@@ -268,7 +268,7 @@ class ReferencePlan {
       negativePrompt: use(RefField.negative) ? w.negativePrompt : null,
       size: use(RefField.size) ? GenSize('', w.width, w.height) : null,
       steps: use(RefField.params) ? w.steps?.clamp(GenRules.minSteps, GenRules.maxSteps) : null,
-      scale: use(RefField.params) ? w.scale?.clamp(GenRules.minScale, GenRules.maxScale) : null,
+      scale: use(RefField.params) ? w.scale == null ? null : GenRules.normalizeScale(w.scale!) : null,
       sampler: use(RefField.params) ? sampler?.$1 : null,
       // 作品には Schedule type が残っていないので自動（昔の「DPM++ 2M Karras」は分ける）
       scheduler: use(RefField.params) ? sampler?.$2 : null,
@@ -561,7 +561,7 @@ class _ReferenceSheetState extends State<_ReferenceSheet> {
       case RefField.params:
         return [
           if (w.steps != null) 'Steps ${w.steps}',
-          if (w.scale != null) 'Scale ${w.scale}',
+          if (w.scale != null) 'Scale ${GenRules.scaleLabel(w.scale!)}',
           if (w.sampler != null) w.sampler!,
           if (w.clipSkip != null) 'Clip skip ${w.clipSkip}',
           if (w.vae != null) 'VAE ${w.vae}',
