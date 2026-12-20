@@ -9,6 +9,7 @@ import 'package:aipictors/v2/core/l10n.dart';
 import 'package:aipictors/v2/core/nav.dart';
 import 'package:aipictors/v2/post/post_api.dart';
 import 'package:aipictors/v2/post/post_event.dart';
+import 'package:aipictors/v2/post/post_tags.dart';
 import 'package:aipictors/v2/post/upload.dart';
 import 'package:aipictors/v2/post/video_post.dart';
 import 'package:aipictors/v2/post/video_section.dart';
@@ -965,14 +966,16 @@ class _PostFormScreenState extends State<PostFormScreen> {
     final recommended = _recommendedTags.where((t) => !_draft.tags.contains(t) && !suggestions.contains(t)).take(16).toList();
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       if (_draft.tags.isNotEmpty) ...[
-        Wrap(spacing: Ds.s6, runSpacing: Ds.s6, children: [
-          for (final t in _draft.tags)
-            InputChip(
-              label: Text('#$t'),
-              visualDensity: VisualDensity.compact,
-              onDeleted: () => setState(() => _draft.tags = _draft.tags.where((x) => x != t).toList()),
-            ),
-        ]),
+        ReorderableTagWrap(
+          tags: _draft.tags,
+          onMove: (from, to) => setState(() => _draft.tags = moveTag(_draft.tags, from, to)),
+          onRemove: (t) => setState(() => _draft.tags = _draft.tags.where((x) => x != t).toList()),
+        ),
+        // 並び順がそのまま投稿するタグの順になる
+        if (_draft.tags.length > 1) ...[
+          const SizedBox(height: Ds.s4),
+          Text(tr('タグは長押ししてドラッグすると並び替えられます', 'Long-press and drag a tag to reorder'), style: TextStyle(fontSize: 11.5, color: context.muted)),
+        ],
         const SizedBox(height: Ds.s8),
       ],
       TextField(
@@ -983,6 +986,8 @@ class _PostFormScreenState extends State<PostFormScreen> {
           suffixIcon: IconButton(icon: const Icon(Icons.add_rounded), onPressed: () => _addTag(_tag.text)),
         ),
       ),
+      const SizedBox(height: Ds.s8),
+      SavedPostTags(tags: _draft.tags, isFull: _draft.tags.length >= maxPostTags, onAddTag: _addTag),
       if (suggestions.isNotEmpty) ...[
         const SizedBox(height: Ds.s8),
         Text(tr('最近使ったタグ', 'Recent tags'), style: TextStyle(fontSize: 12, color: context.muted)),
