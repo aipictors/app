@@ -7,6 +7,7 @@ import 'package:aipictors/v2/core/api.dart';
 import 'package:aipictors/v2/core/l10n.dart';
 import 'package:aipictors/v2/post/post_api.dart';
 import 'package:aipictors/v2/post/upload.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:image/image.dart' as img;
@@ -143,7 +144,14 @@ class VideoUploader {
 
   static const endpoint = 'https://www.aipictors.com/api/upload-stream-video';
 
-  static Future<UploadedVideo> upload(String path, String mime, String token, {required void Function(double sent) onProgress}) async {
+  /// アップロード先は Firebase のログイントークンで本人を確かめる（Web と同じ。viewer.token は画像の uploader 用）
+  static Future<String> _firebaseToken() async {
+    final token = await FirebaseAuth.instance.currentUser?.getIdToken();
+    if (token == null) throw ApiException(tr('ログイン情報を取得できませんでした。ログインし直してください', 'Couldn\'t get your login info. Please log in again'));
+    return token;
+  }
+
+  static Future<UploadedVideo> upload(String path, String mime, {required void Function(double sent) onProgress}) async {
     if (postDryRun) {
       for (var i = 1; i <= 10; i++) {
         await Future<void>.delayed(const Duration(milliseconds: 80));
@@ -151,6 +159,7 @@ class VideoUploader {
       }
       return const UploadedVideo('https://iframe.videodelivery.net/dry-run', 'dry-run');
     }
+    final token = await _firebaseToken();
     final file = File(path);
     final length = await file.length();
     final request = http.StreamedRequest('POST', Uri.parse(endpoint))
@@ -353,7 +362,7 @@ class VideoPostApi {
     onProgress(VideoPostPhase.thumbnail, 0.05);
     final thumbs = await _uploadThumbnail(thumbnail, token);
     onProgress(VideoPostPhase.video, 0.2);
-    final uploaded = await VideoUploader.upload(video.path, video.mime, token, onProgress: (v) => onProgress(VideoPostPhase.video, 0.2 + 0.7 * v));
+    final uploaded = await VideoUploader.upload(video.path, video.mime, onProgress: (v) => onProgress(VideoPostPhase.video, 0.2 + 0.7 * v));
     final input = videoCreateInput(d, thumbs, uploaded, video.durationSeconds);
     onProgress(VideoPostPhase.creating, 0.92);
     if (postDryRun) {
