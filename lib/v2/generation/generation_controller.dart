@@ -474,10 +474,14 @@ class GenController extends ChangeNotifier {
     return png!.buffer.asUint8List();
   }
 
+  /// 最後に依頼できた生成の nanoid（予約生成・flux は返らない。対話で作るの会話に結び付ける）
+  List<String> lastNanoids = const [];
+
   /// 生成を依頼する。止めたときは理由を返す
   Future<GenBlock?> submit() async {
     final block = check();
     if (block != null) return block;
+    lastNanoids = const [];
     final v = viewer!;
     final m = model!;
     final s = settings;
@@ -513,12 +517,12 @@ class GenController extends ChangeNotifier {
         'controlNetModule': controlNetUrl == null ? null : s.controlNetModule,
       };
 
-      Future<void> one(int i) {
+      Future<Map<String, dynamic>?> one(int i) {
         // Seed を決めているときは依頼ごとに枚数ぶんずらす
         final seed = s.seed == -1 ? -1 : s.seed + i * count;
         final overLimit = v.consecutive > 0 && i + 1 + v.inProgress > v.consecutive;
         // 画像から生成・flux.1 は予約できないので、上限を超えた分は送らない
-        if (overLimit && (i2iUrl.isNotEmpty || isFlux)) return Future.value();
+        if (overLimit && (i2iUrl.isNotEmpty || isFlux)) return Future.value(null);
         if (isFlux) {
           return Api.mutate(
             GenApi.createFluxTask,
@@ -593,7 +597,13 @@ class GenController extends ChangeNotifier {
         );
       }
 
-      await Future.wait([for (var i = 0; i < taskCount; i++) one(i)]);
+      final sent = await Future.wait([for (var i = 0; i < taskCount; i++) one(i)]);
+      lastNanoids = [
+        for (final data in sent)
+          if (data != null)
+            for (final value in data.values)
+              if (value is Map && value['nanoid'] is String && (value['nanoid'] as String).isNotEmpty) value['nanoid'] as String,
+      ];
       if (s.seed != -1) s.lastRequestKey = _requestKey(m);
       unawaited(s.save());
       // 反映が遅れることがあるので少しずつ取り直す

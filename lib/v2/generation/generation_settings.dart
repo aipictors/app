@@ -4,6 +4,7 @@ import 'dart:math' as math;
 
 import 'package:aipictors/v2/core/l10n.dart';
 import 'package:aipictors/v2/generation/generation_api.dart';
+import 'package:aipictors/v2/generation/generation_chat_plan.dart';
 import 'package:aipictors/v2/generation/generation_reference.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -489,6 +490,69 @@ class GenSettings extends ChangeNotifier {
       if (p.vae != null) s.vae = p.vae!;
       if (p.seed != null) s.seed = p.seed!;
     });
+  }
+
+  /// 対話の提案を設定に入れる（Web の useApplyChatPlan と同じ）。
+  /// [sourceImage] は元の画像（画像から生成・ControlNet のとき）。生成は今までの生成ボタンと同じ処理で確かめて送る
+  void applyChatPlan(ChatPlan plan, Uint8List? sourceImage, GenCatalog catalog) => update((s) => s.applyChatPlanFields(plan, sourceImage, catalog));
+
+  /// [applyChatPlan] の中身（保存・通知はしない。コインの見込みを出すときにも使う）
+  void applyChatPlanFields(ChatPlan plan, Uint8List? sourceImage, GenCatalog catalog) {
+    if (plan.isModelChanged) {
+      // みんなのモデル（チェックポイント）を選んでいたら外す（公式モデルで作る）
+      userCheckpoint = null;
+      _applyModelType(plan.model.id, plan.model.type);
+      vae = GenRules.defaultVae(plan.model.type);
+      sampler = plan.settings.sampler;
+      scheduler = plan.settings.scheduler;
+      steps = plan.settings.steps;
+      scale = GenRules.normalizeScale(plan.settings.scale);
+      clipSkip = plan.settings.clipSkip;
+    }
+    sizeType = plan.sizeType;
+    prompt = plan.prompt;
+    negativePrompt = plan.negativePrompt;
+    loras = plan.loras.map((l) {
+      final known = catalog.lora(l.name);
+      return LoraPick(name: l.name, weight: l.weight, label: known?.name, thumbnailUrl: known?.thumbnailUrl);
+    }).toList();
+    // 英語のタグで作るので「日本語で入力」は使わない。同じ内容でもう一度作れるように Seed は毎回ランダム
+    japanesePrompt = false;
+    seed = -1;
+    final ref = plan.reference;
+    if (ref.kind == 'i2i' && sourceImage != null) {
+      controlNetImage = null;
+      controlNetModule = null;
+      controlNetModel = null;
+      i2iImage = sourceImage;
+      i2iStrength = ref.strength;
+      return;
+    }
+    i2iImage = null;
+    if (ref.kind == 'controlnet' && sourceImage != null) {
+      // ControlNet は 1 回ずつ（生成画面と同じ決まり）
+      generationCount = 1;
+      highRes = false;
+      controlNetImage = sourceImage;
+      controlNetModule = ref.module;
+      controlNetModel = ref.model;
+      controlNetWeight = ref.weight;
+      return;
+    }
+    controlNetImage = null;
+    controlNetModule = null;
+    controlNetModel = null;
+  }
+
+  /// 今の設定の写し（保存しない。対話の提案のコインの見込みに使う）
+  GenSettings copy() {
+    final c = GenSettings().._load(toJson());
+    c.generationCount = generationCount;
+    c.i2iImage = i2iImage;
+    c.controlNetImage = controlNetImage;
+    c.controlNetModule = controlNetModule;
+    c.controlNetModel = controlNetModel;
+    return c;
   }
 
   /// プロンプトから <lora:name:w> を取り出す

@@ -16,6 +16,25 @@ class GenEntry {
   /// ログインに時間がかかっても待つ長さ。過ぎたものは使わない（あとで急に生成が始まらないように）
   static const pendingTtl = Duration(minutes: 30);
 
+  /// 切り替え（対話・かんたん・詳細設定）で選んだ画面。無ければ対話で作るで開く
+  static const choiceKey = 'v2.generation.modeChoice';
+
+  static Future<String?> readChoice() async {
+    try {
+      return (await SharedPreferences.getInstance()).getString(choiceKey);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<void> saveChoice(String mode) async {
+    try {
+      await (await SharedPreferences.getInstance()).setString(choiceKey, mode);
+    } catch (_) {
+      // 保存できなくても切り替えは使える
+    }
+  }
+
   static Future<String?> readMode() async {
     try {
       return (await SharedPreferences.getInstance()).getString(modeKey);

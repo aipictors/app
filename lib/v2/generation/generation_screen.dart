@@ -8,6 +8,8 @@ import 'package:aipictors/v2/core/l10n.dart';
 import 'package:aipictors/v2/plans/coin_shop.dart';
 import 'package:aipictors/v2/core/nav.dart';
 import 'package:aipictors/v2/generation/generation_api.dart';
+import 'package:aipictors/v2/generation/generation_chat.dart';
+import 'package:aipictors/v2/generation/generation_chat_api.dart';
 import 'package:aipictors/v2/generation/generation_controller.dart';
 import 'package:aipictors/v2/notifications/push.dart';
 import 'package:aipictors/v2/generation/generation_debug.dart';
@@ -70,6 +72,15 @@ class _GenerationScreenState extends State<GenerationScreen> {
   /// 切り替えのボタンで選んだあとは、自動では変えない
   bool _chosen = false;
 
+  /// 対話で作る（Web の /generation/chat）を出しているか。機能が使えるときはこれが最初の画面
+  bool _chat = false;
+
+  /// 対話で作るが使えるか（サーバーの段階公開の設定）。null はまだ確かめている
+  bool? _chatEnabled;
+
+  /// 切り替えで選んだ画面（'chat' / 'simple' / 'advanced'）。無ければ対話
+  String? _modeChoice;
+
   @override
   void initState() {
     super.initState();
@@ -79,6 +90,7 @@ class _GenerationScreenState extends State<GenerationScreen> {
     _controller.start(loggedIn: _loggedIn);
     _controller.addListener(_onController);
     _loadEntry();
+    _loadChatEnabled();
     GenReference.pending.addListener(_takeReference);
     GenerationScreen.openHistory.addListener(_showHistory);
     _auth = FirebaseAuth.instance.authStateChanges().listen((user) {
@@ -125,11 +137,20 @@ class _GenerationScreenState extends State<GenerationScreen> {
     }
   }
 
+  Future<void> _loadChatEnabled() async {
+    final usage = await ChatApi.usage();
+    if (!mounted) return;
+    _chatEnabled = usage?.enabled ?? false;
+    _decideEntry();
+  }
+
   Future<void> _loadEntry() async {
     final mode = await GenEntry.readMode();
+    final choice = await GenEntry.readChoice();
     final pending = await GenEntry.readPending();
     if (!mounted) return;
     _entryMode = mode;
+    _modeChoice = choice;
     // ログイン済みで開いたときの残りは使わない（前に押したものが、開いただけで急に生成されないように）
     if (pending != null && _loggedIn) {
       unawaited(GenEntry.clearPending());
@@ -148,9 +169,23 @@ class _GenerationScreenState extends State<GenerationScreen> {
   void _decideEntry() {
     if (!_entryLoaded || _shownAdvanced || _chosen || !mounted) return;
     final v = _controller.viewer;
+    final startingPending = _pending != null && _loggedIn;
+    // 対話で作るが使えるなら、切り替えで別の画面を選んだ人のほかは対話で開く
+    if (!startingPending && _modeChoice != 'advanced' && _modeChoice != 'simple') {
+      if (_chatEnabled == null) return;
+      if (_chatEnabled == true) {
+        if (!_chat) setState(() => _chat = true);
+        return;
+      }
+    }
+    if (_chat) setState(() => _chat = false);
     final bool? simple;
-    if (_pending != null && _loggedIn) {
+    if (startingPending) {
       simple = false;
+    } else if (_modeChoice == 'advanced') {
+      simple = false;
+    } else if (_modeChoice == 'simple') {
+      simple = true;
     } else if (_entryMode == 'advanced') {
       simple = false;
     } else if (_entryMode == 'simple' || !_loggedIn) {
@@ -175,9 +210,46 @@ class _GenerationScreenState extends State<GenerationScreen> {
     if (remember) {
       _entryMode = 'advanced';
       unawaited(GenEntry.saveMode('advanced'));
+      _modeChoice = 'advanced';
+      unawaited(GenEntry.saveChoice('advanced'));
     }
     _shownAdvanced = true;
-    if (_simple != false && mounted) setState(() => _simple = false);
+    if ((_simple != false || _chat) && mounted) {
+      setState(() {
+        _simple = false;
+        _chat = false;
+      });
+    }
+  }
+
+  /// 対話で作るにする（次からも対話で開く）
+  void _openChat() {
+    _modeChoice = 'chat';
+    unawaited(GenEntry.saveChoice('chat'));
+    FocusScope.of(context).unfocus();
+    _chosen = true;
+    _shownAdvanced = false;
+    setState(() => _chat = true);
+  }
+
+  /// 切り替え（対話・かんたん・詳細設定）
+  void _switchMode(String mode) {
+    Ds.tap();
+    switch (mode) {
+      case 'chat':
+        _openChat();
+      case 'simple':
+        _openSimple();
+      default:
+        FocusScope.of(context).unfocus();
+        _openAdvanced();
+    }
+  }
+
+  /// 対話で作るが使えるときだけ出す切り替え
+  Widget? _modeSwitch(String current) {
+    if (_chatEnabled != true) return null;
+    return _ModeSwitch(current: current, onChanged: _switchMode);
   }
 
   /// かんたん入口にする（次からもかんたん入口で開く）
@@ -185,11 +257,16 @@ class _GenerationScreenState extends State<GenerationScreen> {
     if (remember) {
       _entryMode = 'simple';
       unawaited(GenEntry.saveMode('simple'));
+      _modeChoice = 'simple';
+      unawaited(GenEntry.saveChoice('simple'));
     }
     FocusScope.of(context).unfocus();
     _chosen = true;
     _shownAdvanced = false;
-    setState(() => _simple = true);
+    setState(() {
+      _simple = true;
+      _chat = false;
+    });
   }
 
   /// かんたん入口の「生成する」。未ログインならログインのあとに始める
@@ -459,7 +536,8 @@ class _GenerationScreenState extends State<GenerationScreen> {
   @override
   Widget build(BuildContext context) {
     // 未ログインの人もかんたん入口は使える（「生成する」でログインへ。Web と同じ）
-    if (!_loggedIn && (_simple == true || !_entryLoaded)) return _entryScaffold();
+    if (_chat) return _chatScaffold();
+    if (!_loggedIn && _simple != false) return _entryScaffold();
     if (_loggedIn && _simple != false) return _entryScaffold();
     if (!_loggedIn) {
       return Scaffold(
@@ -482,7 +560,8 @@ class _GenerationScreenState extends State<GenerationScreen> {
             bottom: false,
             child: Column(
               children: [
-                _Header(controller: _controller, loggedIn: true, onSimple: _openSimple),
+                _Header(controller: _controller, loggedIn: true, onSimple: _chatEnabled == true ? null : _openSimple),
+                ?_modeSwitch('advanced'),
                 if (!wide) ...[
                   PillTabs(
                     labels: [tr('つくる', 'Create'), _controller.runningCount > 0 ? tr('履歴・生成中 ${_controller.runningCount}', 'History · ${_controller.runningCount} running') : tr('履歴', 'History')],
@@ -510,6 +589,7 @@ class _GenerationScreenState extends State<GenerationScreen> {
           child: Column(
             children: [
               _Header(controller: _controller, loggedIn: _loggedIn),
+              if (_simple == true) ?_modeSwitch('simple'),
               Expanded(
                 child: _simple == true
                     ? GenerationSimpleEntry(
@@ -531,6 +611,38 @@ class _GenerationScreenState extends State<GenerationScreen> {
                           Skeleton(height: 150, radius: 18),
                         ]),
                       ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 対話で作る（Web の /generation/chat）
+  Widget _chatScaffold() {
+    return Scaffold(
+      body: ListenableBuilder(
+        listenable: _controller,
+        builder: (context, _) => SafeArea(
+          bottom: false,
+          child: Column(
+            children: [
+              _Header(controller: _controller, loggedIn: _loggedIn),
+              ?_modeSwitch('chat'),
+              Expanded(
+                child: GenerationChatView(
+                  controller: _controller,
+                  loggedIn: _loggedIn,
+                  onGenerate: _generate,
+                  onOpenAdvanced: () {
+                    FocusScope.of(context).unfocus();
+                    _openAdvanced(remember: false);
+                    setState(() => _tab = 0);
+                  },
+                  onReuse: _reuse,
+                  onLogin: () => Nav.login(context),
+                ),
               ),
             ],
           ),
@@ -1074,6 +1186,67 @@ class _GenerateBar extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// 「対話 ／ かんたん ／ 詳細設定」の切り替え（Web の GenerationModeSwitch の生成の部分）
+class _ModeSwitch extends StatelessWidget {
+  const _ModeSwitch({required this.current, required this.onChanged});
+
+  final String current;
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final items = [
+      ('chat', Icons.forum_rounded, tr('対話で作る', 'Chat')),
+      ('simple', Icons.edit_note_rounded, tr('かんたん', 'Simple')),
+      ('advanced', Icons.tune_rounded, tr('詳細設定', 'Advanced')),
+    ];
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      child: Container(
+        height: 36,
+        padding: const EdgeInsets.all(3),
+        decoration: BoxDecoration(color: context.skeleton, borderRadius: Ds.br(20)),
+        child: Row(
+          children: [
+            for (final (mode, icon, label) in items)
+              Expanded(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: mode == current ? null : () => onChanged(mode),
+                  child: AnimatedContainer(
+                    duration: Ds.fast,
+                    curve: Ds.curve,
+                    decoration: BoxDecoration(
+                      color: mode == current ? context.surfaceCard : Colors.transparent,
+                      borderRadius: Ds.br(17),
+                      boxShadow: mode == current ? [BoxShadow(color: Colors.black.withValues(alpha: 0.08), blurRadius: 6, offset: const Offset(0, 2))] : null,
+                    ),
+                    alignment: Alignment.center,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(icon, size: 15, color: mode == current ? context.cs.primary : context.muted),
+                        const SizedBox(width: 4),
+                        Flexible(
+                          child: Text(
+                            label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: mode == current ? context.cs.onSurface : context.muted),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
