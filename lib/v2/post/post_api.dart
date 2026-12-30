@@ -52,12 +52,17 @@ class GenerationPrefill {
 }
 
 class PostImage {
-  PostImage.local(EncodedImage this.encoded) : url = null;
+  PostImage.local(EncodedImage this.encoded, {this.generationNanoid}) : url = null;
 
-  PostImage.remote(String this.url) : encoded = null;
+  PostImage.remote(String this.url)
+      : encoded = null,
+        generationNanoid = null;
 
   final EncodedImage? encoded;
   final String? url;
+
+  /// 生成履歴から選んだ画像の nanoid（投稿したら作品とつなぐ）
+  final String? generationNanoid;
 
   /// 並べ替えの目印
   late final Object key = Object();
@@ -412,7 +417,23 @@ query AppPostGenerationResult($where: ImageGenerationResultsWhereInput) {
       return 'dry-run';
     }
     final wait = delay ?? Future<void>.delayed;
-    return _createWithRetry(input, hash, wait, onProgress);
+    final id = await _createWithRetry(input, hash, wait, onProgress);
+    await linkWorkToGenerations(id, [for (final image in images) if (image.generationNanoid != null) image.generationNanoid!]);
+    return id;
+  }
+
+  /// 投稿した作品と生成画像をつなぐ（生成履歴の「投稿済み」の印。Web の linkWorkToGenerations と同じ）。
+  /// 失敗しても投稿には関係ないので、何もしない
+  static Future<void> linkWorkToGenerations(String workId, List<String> generationNanoids) async {
+    if (generationNanoids.isEmpty || workId == 'dry-run') return;
+    try {
+      await Api.mutate(
+        r'mutation AppLinkWorkToGenerations($workId: ID!, $generationNanoids: [String!]!) { linkWorkToGenerations(workId: $workId, generationNanoids: $generationNanoids) }',
+        variables: {'workId': workId, 'generationNanoids': generationNanoids},
+      );
+    } on ApiException {
+      // 印が付かないだけ
+    }
   }
 
   static Future<String> createWithRetry(Map<String, dynamic> input, String hash, Future<void> Function(Duration) wait, void Function(double) onProgress) =>

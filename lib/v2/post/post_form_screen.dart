@@ -217,7 +217,7 @@ class _PostFormScreenState extends State<PostFormScreen> {
     if (result == null) throw ApiException(tr('生成した画像が見つかりませんでした', 'Generated image not found'));
     final response = await http.get(Uri.parse(result.imageUrl)).timeout(const Duration(seconds: 60));
     if (response.statusCode != 200) throw ApiException(tr('生成した画像を読み込めませんでした', 'Couldn\'t load the generated image'));
-    _images.add(PostImage.local(await ImageTools.normalize(response.bodyBytes)));
+    _images.add(PostImage.local(await ImageTools.normalize(response.bodyBytes), generationNanoid: nanoid));
     _draft.pngInfo = ImageTools.readGenerationParams(response.bodyBytes)?.source;
     _prompt.text = result.prompt;
     _negative.text = result.negativePrompt;
