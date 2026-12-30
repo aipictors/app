@@ -5,6 +5,7 @@ import 'package:aipictors/v2/settings/followed_tags_screen.dart';
 import 'package:aipictors/v2/settings/profile_edit_screen.dart';
 import 'package:aipictors/v2/settings/settings_home_screen.dart';
 import 'package:aipictors/v2/settings/settings_screens.dart';
+import 'package:aipictors/v2/settings/translation_names_screen.dart';
 import 'package:go_router/go_router.dart';
 
 GoRoute _route(String path, GoRouterWidgetBuilder builder) => GoRoute(path: path, builder: builder);
@@ -19,6 +20,7 @@ final List<RouteBase> settingsRoutes = [
   _route('/settings/notification', (_, __) => const NotificationSettingsScreen()),
   _route('/settings/restriction', (_, __) => const RestrictionSettingsScreen()),
   _route('/settings/color', (_, __) => const ColorSettingsScreen()),
+  _route('/settings/translation-names', (_, __) => const TranslationNamesScreen()),
   _route('/settings/sticker', (_, __) => const StickerSettingsScreen()),
   _route('/settings/premium-coin-support', (_, __) => const PremiumCoinSupportSettingsScreen()),
   _route('/settings/muted/users', (_, __) => const ManagedUsersScreen(blocked: false)),
