@@ -498,8 +498,8 @@ class GenSettings extends ChangeNotifier {
 
   /// [applyChatPlan] の中身（保存・通知はしない。コインの見込みを出すときにも使う）
   void applyChatPlanFields(ChatPlan plan, Uint8List? sourceImage, GenCatalog catalog) {
-    if (plan.isModelChanged) {
-      // みんなのモデル（チェックポイント）を選んでいたら外す（公式モデルで作る）
+    if (ChatPlanner.shouldResetModel(isModelChanged: plan.isModelChanged, hasUserCheckpoint: userCheckpoint != null)) {
+      // みんなのモデル（チェックポイント）を選んでいたら外す（提案のカードに出した公式モデルで作る）
       userCheckpoint = null;
       _applyModelType(plan.model.id, plan.model.type);
       vae = GenRules.defaultVae(plan.model.type);

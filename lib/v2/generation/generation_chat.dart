@@ -17,6 +17,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// 発言・提案に使う元の画像（添付した画像か、会話の中の生成結果）
 class _ChatSource {
@@ -83,6 +84,10 @@ class _GenerationChatViewState extends State<GenerationChatView> {
 
   _Pending? _pending;
   bool _sending = false;
+
+  /// 送ったらすぐ生成する（オフなら提案の「この内容で生成」を押すまで作らない。端末ごとに覚える）
+  bool _autoGenerate = true;
+  static const _autoGenerateKey = 'v2.generation.chat.autoGenerate';
   _ChatSource? _source;
   final Map<int, _ChatSource> _messageSources = {};
   int? _generatingMessageId;
@@ -101,6 +106,7 @@ class _GenerationChatViewState extends State<GenerationChatView> {
   void initState() {
     super.initState();
     _c.addListener(_onController);
+    unawaited(_loadAutoGenerate());
     if (widget.loggedIn) _start();
     if (kDebugMode) WidgetsBinding.instance.addPostFrameCallback((_) => _runDebugAction());
   }
@@ -120,6 +126,24 @@ class _GenerationChatViewState extends State<GenerationChatView> {
     _scroll.dispose();
     _focus.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadAutoGenerate() async {
+    try {
+      final saved = (await SharedPreferences.getInstance()).getBool(_autoGenerateKey);
+      if (saved != null && mounted) setState(() => _autoGenerate = saved);
+    } catch (_) {
+      // 読めなくてもオン（今までの動き）で使える
+    }
+  }
+
+  Future<void> _setAutoGenerate(bool value) async {
+    setState(() => _autoGenerate = value);
+    try {
+      await (await SharedPreferences.getInstance()).setBool(_autoGenerateKey, value);
+    } catch (_) {
+      // 保存できなくても、この画面の間は切り替わる
+    }
   }
 
   void _start() {
@@ -256,6 +280,7 @@ class _GenerationChatViewState extends State<GenerationChatView> {
     final clientId = retryClientId ?? ChatApi.newClientId();
     final keep = catalog == null ? null : ChatPlanner.keepModel(catalog.models, _c.settings.modelId);
     final lastAssistantId = _lastAssistant?.id;
+    final autoGenerate = _autoGenerate;
     setState(() {
       _sending = true;
       _pending = _Pending(clientId: clientId, body: text, source: source);
@@ -276,6 +301,7 @@ class _GenerationChatViewState extends State<GenerationChatView> {
       maxLoras: _maxLoras,
       canImageToImage: _c.isPaid,
       canControlNet: keep != null && ChatPlanner.isStableDiffusion(keep),
+      autoGenerate: autoGenerate,
     );
     if (!mounted) return false;
     final data = r.data;
@@ -308,9 +334,9 @@ class _GenerationChatViewState extends State<GenerationChatView> {
     });
     _input.clear();
     _scrollToBottom();
-    // 返事に提案があれば、そのまま生成する（指示されたら一旦そのまま作って結果を出す。Web と同じ）
+    // 返事に提案があれば、そのまま生成する（指示されたら一旦そのまま作って結果を出す。Web と同じ）。「送ったらすぐ生成」がオフなら押すまで作らない
     final reply = data.reply;
-    if (reply.id != lastAssistantId && reply.intent == 'propose' && reply.proposal != null) {
+    if (ChatPlanner.shouldAutoGenerate(autoGenerate: autoGenerate, previousAssistantId: lastAssistantId, replyId: reply.id, replyIntent: reply.intent, hasProposal: reply.proposal != null)) {
       unawaited(_generate(reply, reply.proposal!, sourceOverride: source));
     }
     return true;
@@ -1271,6 +1297,25 @@ class _GenerationChatViewState extends State<GenerationChatView> {
                 },
               ),
             ]),
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Row(children: [
+                Switch(value: _autoGenerate, onChanged: _setAutoGenerate, materialTapTargetSize: MaterialTapTargetSize.shrinkWrap),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => _setAutoGenerate(!_autoGenerate),
+                    child: Text(
+                      _autoGenerate
+                          ? tr('送ったらすぐ生成（提案をそのまま生成してコインを使います）', 'Generate right away (uses coins on each proposal)')
+                          : tr('押すまで生成しない（「この内容で生成」でコインを使います）', 'Wait for me (coins are used when you tap “Generate this”)'),
+                      style: TextStyle(color: context.muted, fontSize: 11.5),
+                    ),
+                  ),
+                ),
+              ]),
+            ),
             if (usage != null && widget.loggedIn && usage.limit > 0)
               Padding(
                 padding: const EdgeInsets.only(top: 4),
