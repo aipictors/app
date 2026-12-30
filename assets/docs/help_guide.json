@@ -858,8 +858,8 @@
     {
      "image": "rewards-4",
      "caption": {
-      "ja": "毎月 10 日・25 日締め・3,000 円から振込",
-      "en": "Paid on the 10th & 25th, from about $19 (¥3,000)"
+      "ja": "毎月 10 日・25 日締め・1,000 円から振込",
+      "en": "Paid on the 10th & 25th, from about $6.3 (¥1,000)"
      },
      "captionAt": "bottom",
      "bubbles": [
@@ -916,8 +916,8 @@
       "en": "How much is support worth?"
      },
      "a": {
-      "ja": "購入したプレミアムコイン 1,000 枚の推しで 500 円の報酬になります。3,000 円以上たまると振り込まれ、それまでは次回に持ち越されます。",
-      "en": "Support of 1,000 purchased premium coins equals a about $3.1 (¥500) reward. Payouts happen once you reach about $19 (¥3,000); smaller amounts carry over."
+      "ja": "購入したプレミアムコイン 1,000 枚の推しで 500 円の報酬になります。1,000 円以上たまると振り込まれ、それまでは次回に持ち越されます。",
+      "en": "Support of 1,000 purchased premium coins equals a about $3.1 (¥500) reward. Payouts happen once you reach about $6.3 (¥1,000); smaller amounts carry over."
      }
     },
     {
