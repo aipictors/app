@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:aipictors/v2/community/app_markdown.dart';
 import 'package:aipictors/v2/community/messages_screen.dart' show mockSend;
@@ -12,16 +14,30 @@ import 'package:aipictors/v2/widgets/common.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 
-/// お問い合わせの API（Web と同じ。有人の窓口はないので解決しなければ Discord を案内する）
+/// お問い合わせの API（Web と同じ。AI で解決できないものは運営に引き継ぎ、運営がこのチャットで返事する）
 class _SupportApi {
+  static const _guestKey = 'v2.supportGuestId';
+
+  /// ログインしていない人の目印（この端末だけの 32 桁のランダムな ID。続きを開くのに使う。Web の getGuestId）
+  static Future<String> _guestId() async {
+    final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getString(_guestKey);
+    if (saved != null && RegExp(r'^[a-f0-9]{32}$').hasMatch(saved)) return saved;
+    final random = Random.secure();
+    final id = List.generate(16, (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
+    await prefs.setString(_guestKey, id);
+    return id;
+  }
+
   static Future<Map<String, dynamic>> call(String op, Map<String, dynamic> body) async {
     final token = await FirebaseAuth.instance.currentUser?.getIdToken();
     final res = await http
         .post(
           Uri.parse('https://www.aipictors.com/api/support/$op'),
           headers: {'content-type': 'application/json', if (token != null) 'authorization': 'Bearer $token'},
-          body: jsonEncode(body),
+          body: jsonEncode({...body, if (token == null) 'guestId': await _guestId()}),
         )
         .timeout(const Duration(seconds: 90));
     final json = jsonDecode(utf8.decode(res.bodyBytes));
@@ -65,7 +81,12 @@ class _SupportChatScreenState extends State<SupportChatScreen> {
   String? _pending;
   String? _error;
 
+  Timer? _timer;
+
   bool get _resolved => _ticket?.str('status') == 'resolved';
+
+  /// 運営に引き継いで返事を待っている
+  bool get _waitingStaff => _ticket?.str('status') == 'waiting_staff';
 
   /// いま開いている相談のほかの相談
   List<Map<String, dynamic>> get _pastTickets => _tickets.where((t) => t.str('id') != _ticket?.str('id')).toList();
@@ -73,15 +94,69 @@ class _SupportChatScreenState extends State<SupportChatScreen> {
   @override
   void initState() {
     super.initState();
-    if (Nav.isLoggedIn) {
-      _load();
-    } else {
-      _loading = false;
+    _load();
+    // 運営が確認中は、返事が来ていないかときどき確かめる（Web と同じ 1 分ごと。開いているときだけ）
+    _timer = Timer.periodic(const Duration(minutes: 1), (_) => _checkReply());
+  }
+
+  Future<void> _checkReply() async {
+    final id = _ticket?.str('id');
+    if (!_waitingStaff || _sending || _loading || id == null) return;
+    if (WidgetsBinding.instance.lifecycleState case final state? when state != AppLifecycleState.resumed) return;
+    try {
+      final data = await _SupportApi.call('thread', {'ticketId': id});
+      if (!mounted || _sending || _ticket?.str('id') != id) return;
+      final messages = _toMessages(data['messages']);
+      final isNew = messages.length != _messages.length;
+      setState(() {
+        _ticket = data.obj('ticket') ?? _ticket;
+        _messages = messages;
+      });
+      if (isNew) _toBottom();
+    } catch (_) {
+      // 次の回でまた確かめる
     }
+  }
+
+  /// AI で解決しないときは運営に引き継ぐ
+  Future<void> _escalate() async {
+    final id = _ticket?.str('id');
+    if (id == null || _sending) return;
+    setState(() => _sending = true);
+    try {
+      if (mockSend) {
+        setState(() => _ticket = {..._ticket!, 'status': 'waiting_staff'});
+        return;
+      }
+      final data = await _SupportApi.call('escalate', {'ticketId': id});
+      if (!mounted) return;
+      setState(() {
+        _ticket = data.obj('ticket') ?? _ticket;
+        _messages = [..._messages, ..._toMessages(data['messages'])];
+      });
+      _toBottom();
+    } on ApiException catch (e) {
+      if (mounted) context.toast(e.message, error: true);
+    } catch (_) {
+      if (mounted) context.toast(tr('通信に失敗しました', 'Connection failed'), error: true);
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  /// 今の相談は「以前の相談」に残したまま、新しい相談を始める
+  void _startNew() {
+    final current = _ticket;
+    setState(() {
+      if (current != null && _tickets.every((t) => t.str('id') != current.str('id'))) _tickets = [current, ..._tickets];
+      _ticket = null;
+      _messages = [];
+    });
   }
 
   @override
   void dispose() {
+    _timer?.cancel();
     _input.dispose();
     _scroll.dispose();
     super.dispose();
@@ -152,7 +227,7 @@ class _SupportChatScreenState extends State<SupportChatScreen> {
         final data = await _SupportApi.call('messages', {
           'body': body,
           if (_ticket != null && !_resolved) 'ticketId': _ticket!.str('id'),
-          'newTicket': false,
+          'newTicket': _ticket == null || _resolved,
         });
         final same = _ticket?.str('id') == data.obj('ticket')?.str('id');
         setState(() {
@@ -198,23 +273,12 @@ class _SupportChatScreenState extends State<SupportChatScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (!Nav.isLoggedIn) {
-      return Scaffold(
-        appBar: AppBar(title: const Text('お問い合わせ')),
-        body: LoginRequiredView(
-          icon: Icons.support_agent_rounded,
-          title: 'ログインするとお問い合わせできます',
-          message: 'ログインできないときは Discord で相談してください。',
-          onLogin: () => Nav.login(context),
-        ),
-      );
-    }
     final showWelcome = !_loading && _error == null && (_messages.isEmpty || _resolved);
     return Scaffold(
       appBar: AppBar(
-        title: const Text('お問い合わせ', style: TextStyle(fontWeight: FontWeight.w800)),
+        title: Text(tr('お問い合わせ', 'Contact us'), style: const TextStyle(fontWeight: FontWeight.w800)),
         actions: [
-          if (_ticket != null && !_resolved && _messages.isNotEmpty) TextButton(onPressed: _resolve, child: const Text('解決した')),
+          if (_ticket != null) TextButton(onPressed: _sending ? null : _startNew, child: Text(tr('新しい相談', 'New'))),
         ],
       ),
       body: Column(children: [
@@ -232,9 +296,20 @@ class _SupportChatScreenState extends State<SupportChatScreen> {
                       ],
                       if (showWelcome) ...[
                         const SizedBox(height: Ds.s8),
-                        const Text('AI がお答えします。', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+                        Text(tr('AI がお答えします。', 'Our AI will help you.'), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
                         const SizedBox(height: Ds.s4),
-                        Text('有人の窓口はありません。AI で解決できないときは Discord で相談してください。', style: TextStyle(color: context.muted, height: 1.5)),
+                        Text(
+                          tr('返金や不具合の調査など AI で解決できないものは、運営が調べてこのチャットでお返事します。', "If AI can't solve it (refunds, bug investigations), our team will look into it and reply in this chat."),
+                          style: TextStyle(color: context.muted, height: 1.5),
+                        ),
+                        if (!Nav.isLoggedIn) ...[
+                          const SizedBox(height: Ds.s8),
+                          Text(
+                            tr('ログインしなくても相談できます。お返事はこの端末のこの画面に届きます。', 'You can ask without logging in. Replies appear on this screen on this device.'),
+                            style: TextStyle(color: context.muted, height: 1.5),
+                          ),
+                          Align(alignment: Alignment.centerLeft, child: TextButton(onPressed: () => Nav.login(context), child: Text(tr('ログインする', 'Log in')))),
+                        ],
                         const SizedBox(height: Ds.s12),
                         // Android 版には生成が無いので生成の相談は出さない
                         for (final t in _topics.where((t) => StorePolicy.allowsGeneration || !t.contains('生成')))
@@ -253,6 +328,8 @@ class _SupportChatScreenState extends State<SupportChatScreen> {
                       ),
                     ]),
         ),
+        if (_ticket != null && !_resolved && _messages.isNotEmpty)
+          SupportTicketActions(waitingStaff: _waitingStaff, busy: _sending, onEscalate: _escalate, onResolve: _resolve),
         SafeArea(
           top: false,
           child: Container(
@@ -310,10 +387,46 @@ class _SupportBubble extends StatelessWidget {
         ),
         child: mine
             ? SelectableText(message.str('body'), style: TextStyle(color: context.cs.onPrimary, height: 1.45))
-            : AppMarkdown(message.str('body')),
+            : role == 'staff'
+                // 運営の返事は、AI の返事と見分けられるようにする
+                ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(tr('運営', 'Aipictors team'), style: TextStyle(color: context.cs.primary, fontSize: 12, fontWeight: FontWeight.w800)),
+                    AppMarkdown(message.str('body')),
+                  ])
+                : AppMarkdown(message.str('body')),
       ),
     );
   }
+}
+
+/// 開いている相談の操作（運営に引き継ぐ・解決した）
+class SupportTicketActions extends StatelessWidget {
+  const SupportTicketActions({super.key, required this.waitingStaff, required this.busy, required this.onEscalate, required this.onResolve});
+
+  final bool waitingStaff;
+  final bool busy;
+  final VoidCallback onEscalate;
+  final VoidCallback onResolve;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(horizontal: Ds.s12),
+        child: Row(children: [
+          Expanded(
+            child: waitingStaff
+                ? Text(tr('運営が確認中です（このチャットでお返事します）', 'Our team is checking (we will reply in this chat)'), style: TextStyle(color: context.muted, fontSize: 12.5))
+                : Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      onPressed: busy ? null : onEscalate,
+                      icon: const Icon(Icons.support_agent_rounded, size: 18),
+                      label: Text(tr('運営に確認してもらう', 'Ask our team')),
+                    ),
+                  ),
+          ),
+          TextButton(onPressed: busy ? null : onResolve, child: Text(tr('解決した', 'Resolved'))),
+        ]),
+      );
 }
 
 /// 以前の相談（新しい相談を始めても、運営の返事を含めてここから開き直せる）

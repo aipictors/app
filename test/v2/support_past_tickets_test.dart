@@ -42,4 +42,15 @@ void main() {
     await tester.tap(find.text('a'));
     expect(opened, isNull);
   });
+
+  testWidgets('運営に引き継ぐ前は「運営に確認してもらう」、引き継いだあとは確認中の案内', (tester) async {
+    var escalated = 0;
+    Widget actions(bool waiting) => MaterialApp(home: Scaffold(body: SupportTicketActions(waitingStaff: waiting, busy: false, onEscalate: () => escalated++, onResolve: () {})));
+    await tester.pumpWidget(actions(false));
+    await tester.tap(find.text('運営に確認してもらう'));
+    expect(escalated, 1);
+    await tester.pumpWidget(actions(true));
+    expect(find.text('運営に確認してもらう'), findsNothing);
+    expect(find.textContaining('運営が確認中です'), findsOneWidget);
+  });
 }
