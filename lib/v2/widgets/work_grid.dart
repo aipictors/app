@@ -20,10 +20,13 @@ import 'package:share_plus/share_plus.dart';
 
 /// 作品カード（画像・タイトル・作者・いいね数）。長押しでいいね・共有などのメニュー
 class WorkCard extends StatefulWidget {
-  const WorkCard({super.key, required this.work, this.showUser = true, this.onTap, this.onLongPress});
+  const WorkCard({super.key, required this.work, this.showUser = true, this.canLike = true, this.onTap, this.onLongPress});
 
   final WorkSummary work;
   final bool showUser;
+
+  /// 右下のハートを押せるようにするか（自分の作品の一覧では数だけ出す）
+  final bool canLike;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
 
@@ -84,12 +87,22 @@ class _WorkCardState extends State<WorkCard> {
                     top: 6,
                     child: Badge2('${work.subWorksCount + 1}', icon: Icons.collections_rounded),
                   ),
+                // Web と同じく、画像の右下のハートを押すとその場でいいねできる
                 Positioned(
-                  right: 6,
-                  bottom: 6,
+                  right: 0,
+                  bottom: 0,
                   child: ValueListenableBuilder<bool>(
                     valueListenable: ListLikeCount.hidden,
-                    builder: (context, hidden, _) => hidden ? const SizedBox.shrink() : _LikePill(work: work),
+                    builder: (context, hidden, _) => hidden
+                        ? const SizedBox.shrink()
+                        : widget.canLike
+                            ? WorkLikeButton(
+                                work: work,
+                                onChanged: () {
+                                  if (mounted) setState(() {});
+                                },
+                              )
+                            : Padding(padding: const EdgeInsets.all(6), child: _LikePill(work: work)),
                   ),
                 ),
               ],
@@ -233,9 +246,12 @@ Future<void> showWorkCardMenu(BuildContext context, WorkSummary work, {VoidCallb
   );
 }
 
+/// 送っている途中の作品（続けて押したときに、いいねと取り消しが入れ違いにならないように）
+final _likingIds = <String>{};
+
 /// カードからのいいね（Web の作品カードのいいねボタンと同じ mutation）
 Future<void> _toggleLike(BuildContext context, WorkSummary work, VoidCallback? onChanged) async {
-  if (!Nav.requireLogin(context)) return;
+  if (!Nav.requireLogin(context) || !_likingIds.add(work.id)) return;
   final liked = !work.isLiked;
   work.isLiked = liked;
   work.likesCount += liked ? 1 : -1;
@@ -256,7 +272,76 @@ Future<void> _toggleLike(BuildContext context, WorkSummary work, VoidCallback? o
     work.likesCount += liked ? -1 : 1;
     onChanged?.call();
     if (context.mounted) context.toast(e.message, error: true);
+  } finally {
+    _likingIds.remove(work.id);
   }
+}
+
+/// 画像の右下のハート（Web の一覧と同じく、押せる範囲は 44px。いいね前は白い線、いいね済みはピンクの塗り）
+class WorkLikeButton extends StatefulWidget {
+  const WorkLikeButton({super.key, required this.work, this.onChanged, this.showCount = true});
+
+  final WorkSummary work;
+  final VoidCallback? onChanged;
+  final bool showCount;
+
+  @override
+  State<WorkLikeButton> createState() => _WorkLikeButtonState();
+}
+
+class _WorkLikeButtonState extends State<WorkLikeButton> {
+  WorkSummary get work => widget.work;
+
+  void _changed() {
+    if (mounted) setState(() {});
+    widget.onChanged?.call();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const shadows = [Shadow(blurRadius: 6, color: Colors.black87)];
+    return Semantics(
+      button: true,
+      label: work.isLiked ? tr('いいねを取り消す', 'Remove like') : tr('いいね', 'Like'),
+      child: Pressable(
+        scale: 0.85,
+        haptic: false,
+        onTap: () => _toggleLike(context, work, _changed),
+        child: Container(
+          constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+          padding: const EdgeInsets.fromLTRB(10, 10, 8, 8),
+          child: Row(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.end, children: [
+            Icon(
+              work.isLiked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+              size: 26,
+              color: work.isLiked ? Ds.pink : Colors.white,
+              shadows: shadows,
+            ),
+            if (widget.showCount && work.likesCount > 0) ...[
+              const SizedBox(width: 3),
+              Text(
+                compactCount(work.likesCount),
+                style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w800, shadows: shadows),
+              ),
+            ],
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+/// 横に並ぶ棚の右下のハート（幅が狭いので数は出さない。「一覧のいいね数」を消しているときは出さない）
+class ShelfLikeButton extends StatelessWidget {
+  const ShelfLikeButton({super.key, required this.work});
+
+  final WorkSummary work;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<bool>(
+        valueListenable: ListLikeCount.hidden,
+        builder: (context, hidden, _) => hidden ? const SizedBox.shrink() : WorkLikeButton(work: work, showCount: false),
+      );
 }
 
 class _LikePill extends StatelessWidget {
@@ -287,6 +372,28 @@ int gridColumnsFor(double width) {
   return (width / 200).floor().clamp(3, 6);
 }
 
+/// ミュート・ブロックした人の作品の枠（Web の HiddenWorkPlaceholder と同じ文言）
+class HiddenWorkPlaceholder extends StatelessWidget {
+  const HiddenWorkPlaceholder({super.key, this.aspectRatio = 1});
+
+  final double aspectRatio;
+
+  @override
+  Widget build(BuildContext context) => AspectRatio(
+        aspectRatio: aspectRatio,
+        child: Container(
+          alignment: Alignment.center,
+          padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(color: context.skeleton, borderRadius: Ds.br(14)),
+          child: Text(
+            tr('ミュート・ブロック中のユーザーの作品', 'Work by a user you muted or blocked'),
+            textAlign: TextAlign.center,
+            style: TextStyle(color: context.muted, fontSize: 12),
+          ),
+        ),
+      );
+}
+
 /// PagedController を受け取って、石垣状に並べる Sliver 群（読み込み・空・エラー・続き読み込みも込み）
 class SliverPagedWorks extends StatelessWidget {
   const SliverPagedWorks({
@@ -297,6 +404,7 @@ class SliverPagedWorks extends StatelessWidget {
     this.emptyIcon = Icons.image_search_rounded,
     this.showUser = true,
     this.onItemLongPress,
+    this.isHiddenWork,
   });
 
   final PagedController<WorkSummary> controller;
@@ -307,6 +415,9 @@ class SliverPagedWorks extends StatelessWidget {
 
   /// 長押しで出すメニューなど（マイページの一覧で使う）
   final void Function(WorkSummary work)? onItemLongPress;
+
+  /// ミュート・ブロック中の作者の作品か。true の作品は並びを残して中身だけ伏せる（イベントの一覧）
+  final bool Function(WorkSummary work)? isHiddenWork;
 
   @override
   Widget build(BuildContext context) {
@@ -360,7 +471,8 @@ class SliverPagedWorks extends StatelessWidget {
                   WidgetsBinding.instance.addPostFrameCallback((_) => c.loadMore());
                 }
                 final w = c.items[i];
-                return WorkCard(work: w, showUser: showUser, onLongPress: onItemLongPress == null ? null : () => onItemLongPress!(w));
+                if (isHiddenWork?.call(w) ?? false) return HiddenWorkPlaceholder(aspectRatio: w.aspect);
+                return WorkCard(work: w, showUser: showUser, canLike: onItemLongPress == null, onLongPress: onItemLongPress == null ? null : () => onItemLongPress!(w));
               },
             ),
           ),
@@ -413,6 +525,7 @@ class WorkStrip extends StatelessWidget {
                   child: Stack(fit: StackFit.expand, children: [
                     AppImage(w.imageUrl, radius: 14, memCacheWidth: 450, width: double.infinity),
                     if (w.isPromotion) const Positioned(left: 6, top: 6, child: WorkPromotionMark()),
+                    Positioned(right: 0, bottom: 0, child: ShelfLikeButton(work: w)),
                   ]),
                 ),
                 const SizedBox(height: 6),

@@ -155,6 +155,7 @@ class _RankingTabState extends State<_RankingTab> with AutomaticKeepAliveClientM
         physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
         slivers: [
           SliverToBoxAdapter(child: _dateBar(context)),
+          SliverToBoxAdapter(child: RankingRulesNote(period: widget.period)),
           if (_error != null && (items == null || items.isEmpty))
             SliverToBoxAdapter(child: StateView.error(_error!, onRetry: () => _date == null ? _initial() : _go(_date!)))
           else if (items == null || (_loading && items.isEmpty))
@@ -313,6 +314,49 @@ class _RankingTabState extends State<_RankingTab> with AutomaticKeepAliveClientM
             Expanded(child: third == null ? const SizedBox.shrink() : card(third, base * 1.15)),
           ]),
         ),
+      ),
+    );
+  }
+}
+
+/// 作品ランキングの決まり（目立たない折りたたみ。Web の RankingRulesNote と同じ内容）
+class RankingRulesNote extends StatelessWidget {
+  const RankingRulesNote({super.key, required this.period});
+
+  final RankingPeriod period;
+
+  @override
+  Widget build(BuildContext context) {
+    final rules = [
+      switch (period) {
+        RankingPeriod.daily => tr('前日（0:00〜24:00）に付いたいいねの数で順位が決まります。対象は前々日の 0:00 以降に投稿された作品です。', 'Ranked by likes received the previous day (0:00–24:00 JST). Works posted since 0:00 two days before are eligible.'),
+        RankingPeriod.weekly => tr('前の週（月曜〜日曜）に付いたいいねの数で順位が決まります。対象はその 1 週前の月曜以降に投稿された作品です。', 'Ranked by likes received the previous week (Mon–Sun). Works posted since the Monday one week earlier are eligible.'),
+        RankingPeriod.monthly => tr('前の月に付いたいいねの数で順位が決まります。対象はその 1 か月前の 1 日以降に投稿された作品です。', 'Ranked by likes received the previous month. Works posted since the 1st of the month before are eligible.'),
+      },
+      tr('1 人 1 作品まで入ります（いちばんいいねの多い作品）。', 'One work per creator (the one with the most likes).'),
+      tr('いいねの数が同じときは、先に投稿された作品が上になります。', 'If likes are tied, the work posted first ranks higher.'),
+      tr('毎朝 4 時ごろ（日本時間）に更新されます。', 'Updated around 4 a.m. JST every day.'),
+      tr('運営のアカウントの作品は入りません。', 'Works from official accounts are not included.'),
+    ];
+    return Theme(
+      data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+      child: ExpansionTile(
+        dense: true,
+        visualDensity: VisualDensity.compact,
+        tilePadding: const EdgeInsets.symmetric(horizontal: 16),
+        childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+        leading: Icon(Icons.info_outline_rounded, size: 16, color: context.muted),
+        title: Text(tr('ランキングの決まり', 'Ranking rules'), style: TextStyle(fontSize: 12, color: context.muted)),
+        children: [
+          for (final r in rules)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('・', style: TextStyle(fontSize: 12, color: context.muted)),
+                Expanded(child: Text(r, style: TextStyle(fontSize: 12, height: 1.5, color: context.muted))),
+              ]),
+            ),
+        ],
       ),
     );
   }

@@ -174,6 +174,7 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
         event = u.obj('userEvent');
         isUser = true;
       }
+      final hiddenUserIds = await _loadHiddenUserIds();
       if (!mounted) return;
       if (event == null || _isHiddenEvent(event)) {
         setState(() => _error = 'イベントが見つかりませんでした');
@@ -182,6 +183,7 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
       setState(() {
         _event = event;
         _isUserEvent = isUser;
+        _hiddenUserIds = hiddenUserIds;
         _error = null;
         _works = _make('works', '\$offset, \$limit');
         _awards = _make('awardWorks', '');
@@ -191,6 +193,22 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
     }
   }
 
+  /// ブロックした人・ミュートした人の id（Web の useViewerHiddenUserIds と同じ viewer.hiddenWorkUserIds）
+  Set<String> _hiddenUserIds = const {};
+
+  Future<Set<String>> _loadHiddenUserIds() async {
+    if (!Nav.isLoggedIn) return const {};
+    try {
+      final data = await Api.query('query AppHiddenWorkUserIds { viewer { id hiddenWorkUserIds } }', cacheFor: const Duration(minutes: 3));
+      return ((data.obj('viewer')?['hiddenWorkUserIds'] as List?) ?? const []).map((e) => e.toString()).toSet();
+    } on ApiException catch (_) {
+      // 読めないときは今までどおり（サーバーが外した一覧）
+      return const {};
+    }
+  }
+
+  bool _isHiddenWork(WorkSummary work) => _hiddenUserIds.contains(work.user.id);
+
   PagedController<WorkSummary> _make(String kind, String _) {
     final root = _isUserEvent ? 'userEvent' : 'appEvent';
     final slugType = _isUserEvent ? 'String!' : 'String';
@@ -198,11 +216,25 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
         ? 'offset: \$offset, limit: \$limit, where: { ratings: [${AppContentFilter.ratings.join(', ')}] }'
         : 'offset: \$offset, limit: \$limit, isSensitive: false';
     final doc = 'query AppEventWorks(\$slug: $slugType, \$offset: Int!, \$limit: Int!) { $root(slug: \$slug) { id $kind($args) { $workCardFields } } }';
+    Future<List<WorkSummary>> load(int offset, int limit, {bool anonymous = false}) async {
+      final data = await Api.query(
+        doc,
+        variables: {'slug': widget.slug, 'offset': offset, 'limit': limit},
+        cacheFor: const Duration(minutes: 3),
+        anonymous: anonymous,
+      );
+      return WorkSummary.listFrom(data.obj(root)?.list(kind) ?? const []);
+    }
+
+    final own = <String, WorkSummary>{};
     return PagedController(
       idOf: (w) => w.id,
       fetch: (offset, limit) async {
-        final data = await Api.query(doc, variables: {'slug': widget.slug, 'offset': offset, 'limit': limit}, cacheFor: const Duration(minutes: 3));
-        return WorkSummary.listFrom(data.obj(root)?.list(kind) ?? const []);
+        if (_hiddenUserIds.isEmpty) return load(offset, limit);
+        // ログイン中はサーバーがミュート・ブロックの作品を黙って外すので、並びは未ログインとして読んだものを使い、
+        // いいね済みかはログイン中の結果から取る（外れたぶん先まで返るので、同じ位置までには必ず入っている）
+        final pages = await Future.wait([load(offset, limit), load(offset, limit, anonymous: true)]);
+        return mergeHiddenWorks(own: own, mine: pages[0], everyone: pages[1]);
       },
     );
   }
@@ -263,13 +295,21 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
             ),
           )
         else if (_tab == 1)
-          SliverPagedWorks(key: const ValueKey('works'), controller: _works!, emptyTitle: '作品はまだありません')
+          SliverPagedWorks(key: const ValueKey('works'), controller: _works!, isHiddenWork: _isHiddenWork, emptyTitle: '作品はまだありません')
         else
-          SliverPagedWorks(key: const ValueKey('awards'), controller: _awards!, emptyTitle: '受賞作品はまだありません', emptyIcon: Icons.emoji_events_outlined),
+          SliverPagedWorks(key: const ValueKey('awards'), controller: _awards!, isHiddenWork: _isHiddenWork, emptyTitle: '受賞作品はまだありません', emptyIcon: Icons.emoji_events_outlined),
         const SliverToBoxAdapter(child: SizedBox(height: Ds.s32)),
       ]),
     );
   }
+}
+
+/// 未ログインとして読んだ並び [everyone] に、ログイン中の結果 [mine]（いいね済みか）を当てはめる。[own] は前のページまでのぶん
+List<WorkSummary> mergeHiddenWorks({required Map<String, WorkSummary> own, required List<WorkSummary> mine, required List<WorkSummary> everyone}) {
+  for (final w in mine) {
+    own[w.id] = w;
+  }
+  return [for (final w in everyone) own[w.id] ?? w];
 }
 
 /// HTML か Markdown か分からない本文

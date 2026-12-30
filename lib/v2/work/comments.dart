@@ -1,5 +1,6 @@
 import 'package:aipictors/v2/core/l10n.dart';
 import 'package:aipictors/v2/core/api.dart';
+import 'package:aipictors/v2/work/comment_drafts.dart';
 import 'package:aipictors/v2/core/content_translate.dart';
 import 'package:aipictors/v2/core/debug_boot.dart';
 import 'package:aipictors/v2/core/design.dart';
@@ -677,6 +678,11 @@ class CommentComposer extends StatefulWidget {
 
 class _CommentComposerState extends State<CommentComposer> {
   final _text = TextEditingController();
+
+  /// 書きかけの文の置き場所（作品・返信先ごと。閉じても残し、送れたら消す。Web の useCommentDraft）
+  late String _draftKey = _keyFor(widget.replyTo);
+
+  String _keyFor(CommentItem? replyTo) => CommentDrafts.keyFor(workId: widget.workId, replyToId: replyTo?.thread.id);
   late final FocusNode _focus = widget.focusNode ?? FocusNode();
   bool _sending = false;
   Map<String, dynamic>? _sticker;
@@ -692,7 +698,11 @@ class _CommentComposerState extends State<CommentComposer> {
   @override
   void initState() {
     super.initState();
-    _text.addListener(() => setState(() {}));
+    _text.text = CommentDrafts.read(_draftKey);
+    _text.addListener(() {
+      CommentDrafts.write(_draftKey, _text.text);
+      setState(() {});
+    });
     _focus.addListener(_onFocus);
     if (_focus.hasFocus) _trayOpen = false;
     // 開発用: sheet:sticker ならスタンプ選びを開く（表示の確認用）
@@ -708,6 +718,17 @@ class _CommentComposerState extends State<CommentComposer> {
     super.didUpdateWidget(oldWidget);
     // 返信先を選んだらキーボードを出す（スタンプで返したいときはスタンプのボタンで戻せる）
     if (widget.replyTo != null && widget.replyTo != oldWidget.replyTo) _trayOpen = false;
+    final key = _keyFor(widget.replyTo);
+    if (key != _draftKey) {
+      _draftKey = key;
+      final text = CommentDrafts.read(key);
+      // 描画の途中で入力欄を書き換えないよう、この回の描画のあとに入れ替える
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _draftKey == key && _text.text != text) {
+          _text.value = TextEditingValue(text: text, selection: TextSelection.collapsed(offset: text.length));
+        }
+      });
+    }
   }
 
   @override

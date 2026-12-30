@@ -29,10 +29,10 @@ class Api {
 
   static String get endpoint => DefaultConfig.graphqlEndpoint.trim();
 
-  static Future<Map<String, String>> _headers() async {
+  static Future<Map<String, String>> _headers({bool anonymous = false}) async {
     String? token;
     try {
-      token = await FirebaseAuth.instance.currentUser?.getIdToken();
+      token = anonymous ? null : await FirebaseAuth.instance.currentUser?.getIdToken();
     } catch (_) {
       token = null;
     }
@@ -52,22 +52,24 @@ class Api {
     };
   }
 
-  /// 読み取り。[cacheFor] を指定すると、その間は同じ結果を使い回す
+  /// 読み取り。[cacheFor] を指定すると、その間は同じ結果を使い回す。
+  /// [anonymous] は未ログインとして読む（ミュート・ブロックで外される前の並びが要るとき）
   static Future<Map<String, dynamic>> query(
     String document, {
     Map<String, dynamic>? variables,
     Duration? cacheFor,
+    bool anonymous = false,
   }) async {
     final key = cacheFor == null
         ? null
-        : '${FirebaseAuth.instance.currentUser?.uid}|$document|${jsonEncode(variables ?? {})}';
+        : '${anonymous ? 'anonymous' : FirebaseAuth.instance.currentUser?.uid}|$document|${jsonEncode(variables ?? {})}';
     if (key != null) {
       final hit = _cache[key];
       if (hit != null && hit.expiresAt.isAfter(DateTime.now())) {
         return hit.data;
       }
     }
-    final data = await _send(document, variables);
+    final data = await _send(document, variables, anonymous: anonymous);
     if (key != null) {
       _cache[key] = _CacheEntry(data, DateTime.now().add(cacheFor!));
     }
@@ -92,14 +94,15 @@ class Api {
 
   static Future<Map<String, dynamic>> _send(
     String document,
-    Map<String, dynamic>? variables,
-  ) async {
+    Map<String, dynamic>? variables, {
+    bool anonymous = false,
+  }) async {
     final http.Response response;
     try {
       response = await _client
           .post(
             Uri.parse(endpoint),
-            headers: await _headers(),
+            headers: await _headers(anonymous: anonymous),
             body: jsonEncode({
               'query': document,
               if (variables != null) 'variables': variables,

@@ -21,6 +21,7 @@ import 'package:aipictors/v2/work/quick_stickers.dart';
 import 'package:aipictors/v2/work/moderation.dart';
 import 'package:aipictors/v2/work/support_sheet.dart';
 import 'package:aipictors/v2/work/book_reader_screen.dart';
+import 'package:aipictors/v2/work/work_creator_note.dart';
 import 'package:aipictors/v2/work/work_extras.dart';
 import 'package:aipictors/v2/work/work_promotion.dart';
 import 'package:aipictors/v2/community/web_links.dart';
@@ -47,7 +48,7 @@ query AppWork(\$id: ID!) {
   viewer { id user { id } }
   work(id: \$id) {
     id title enTitle description enDescription type rating isSensitive isStoreSafe createdAt likesCount commentsCount viewsCount
-    isLiked isCommentsEditable isGeneration accessType isBookmarked isMyRecommended isTagEditable
+    creatorNote isLiked isCommentsEditable isGeneration accessType isBookmarked isMyRecommended isTagEditable
     style isPromotion relatedUrl strength otherGenerationParams
     dailyRanking weeklyRanking monthlyRanking
     aiDailyRanking { rank } aiWeeklyRanking { rank } aiMonthlyRanking { rank }
@@ -304,8 +305,12 @@ query AppWorkTagWorks(\$where: WorksWhereInput) {
     ];
   }
 
+  bool _liking = false;
+
   Future<void> _toggleLike() async {
-    if (!Nav.requireLogin(context)) return;
+    // 送っている途中は受けない（いいねと取り消しが入れ違いにならないように）
+    if (!Nav.requireLogin(context) || _liking) return;
+    _liking = true;
     final liked = !_liked;
     setState(() {
       _liked = liked;
@@ -329,7 +334,16 @@ query AppWorkTagWorks(\$where: WorksWhereInput) {
         _likes += liked ? -1 : 1;
       });
       context.toast(e.message, error: true);
+    } finally {
+      _liking = false;
     }
+  }
+
+  /// 画像のダブルタップでいいね（取り消しはしない）。ハートを出してよければ true。未ログインはログインの案内だけ
+  bool _doubleTapLike() {
+    if (!Nav.requireLogin(context)) return false;
+    if (!_liked) _toggleLike();
+    return true;
   }
 
   /// ブックマーク（Web の WorkActionBookmark と同じく、既定のブックマークフォルダに入れる・外す）
@@ -598,9 +612,7 @@ query AppWorkTagWorks(\$where: WorksWhereInput) {
                                     : 1,
                                 onIndex: (i) => setState(() => _imageIndex = i),
                                 index: _imageIndex,
-                                onDoubleTap: () {
-                                  if (!_liked) _toggleLike();
-                                },
+                                onDoubleTap: _doubleTapLike,
                               ),
     );
     final Widget info = Column(key: _infoKey, crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -674,6 +686,7 @@ query AppWorkTagWorks(\$where: WorksWhereInput) {
                             ),
                           ),
                         ],
+                        WorkCreatorNote(key: ValueKey('note:${w.str('id')}'), workId: w.str('id'), note: w.strOrNull('creatorNote'), isOwner: _isMine),
                         if (relatedUrl.isNotEmpty && relatedUrl != 'undefined') ...[
                           const SizedBox(height: 12),
                           InkWell(
@@ -902,7 +915,7 @@ class _ImagePager extends StatefulWidget {
   final double aspect;
   final ValueChanged<int> onIndex;
   final int index;
-  final VoidCallback onDoubleTap;
+  final bool Function() onDoubleTap;
 
   @override
   State<_ImagePager> createState() => _ImagePagerState();
@@ -964,7 +977,7 @@ class _ImagePagerState extends State<_ImagePager> with SingleTickerProviderState
             itemBuilder: (context, i) => GestureDetector(
               onTap: () => _open(i),
               onDoubleTap: () {
-                widget.onDoubleTap();
+                if (!widget.onDoubleTap()) return;
                 _heart.forward(from: 0);
                 Ds.success();
               },
@@ -1194,9 +1207,15 @@ class _ActionBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Row(children: [
-      _RoundAction(
+      // いちばん押すボタンなので、Web と同じくほかより幅を広くする（色が付くのはいいね済みだけ）
+      Semantics(
+        button: true,
+        label: liked ? tr('いいねを取り消す', 'Remove like') : tr('いいね', 'Like'),
+        child: _RoundAction(
         onTap: onLike,
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
+        minWidth: 120,
+        color: liked ? Ds.pink.withValues(alpha: 0.14) : null,
+        child: Row(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
           AnimatedSwitcher(
             duration: Ds.normal,
             transitionBuilder: (c, a) => ScaleTransition(scale: CurvedAnimation(parent: a, curve: Curves.elasticOut), child: c),
@@ -1207,8 +1226,9 @@ class _ActionBar extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 6),
-          Text(compactCount(likes), style: const TextStyle(fontWeight: FontWeight.w800)),
+          Text(compactCount(likes), style: TextStyle(fontWeight: FontWeight.w800, color: liked ? Ds.pink : null)),
         ]),
+        ),
       ),
       const SizedBox(width: 8),
       _RoundAction(
@@ -1236,8 +1256,10 @@ class _ActionBar extends StatelessWidget {
 }
 
 class _RoundAction extends StatelessWidget {
-  const _RoundAction({required this.child, required this.onTap});
+  const _RoundAction({required this.child, required this.onTap, this.minWidth = 0, this.color});
 
+  final double minWidth;
+  final Color? color;
   final Widget child;
   final VoidCallback onTap;
 
@@ -1247,8 +1269,9 @@ class _RoundAction extends StatelessWidget {
       onTap: onTap,
       child: Container(
         height: 44,
+        constraints: BoxConstraints(minWidth: minWidth),
         padding: const EdgeInsets.symmetric(horizontal: 14),
-        decoration: BoxDecoration(color: context.skeleton, borderRadius: Ds.br(22)),
+        decoration: BoxDecoration(color: color ?? context.skeleton, borderRadius: Ds.br(22)),
         child: child,
       ),
     );

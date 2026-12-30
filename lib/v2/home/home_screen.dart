@@ -371,6 +371,7 @@ class _WorkStrip extends StatelessWidget {
             child: Stack(children: [
               AppImage(works[i].imageUrl, width: 120, height: 150, radius: 12, memCacheWidth: 360),
               if (works[i].isPromotion) const Positioned(left: 6, top: 6, child: WorkPromotionMark()),
+              Positioned(right: 0, bottom: 0, child: ShelfLikeButton(work: works[i])),
             ]),
           ),
         ),
