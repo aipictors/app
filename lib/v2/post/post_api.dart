@@ -12,7 +12,8 @@ import 'package:http/http.dart' as http;
 const maxPostImages = 200;
 const maxPostTags = 20;
 const maxTitleLength = 120;
-const maxCaptionLength = 3000;
+/// Web の CAPTION_MAX_LENGTH と同じ（API 側に上限はない）。英語のキャプション欄はアプリにない
+const maxCaptionLength = 10000;
 
 Map<String, String> get accessTypeLabels => {
   'PUBLIC': tr('公開', 'Public'),

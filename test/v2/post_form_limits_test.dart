@@ -8,6 +8,10 @@ void main() {
     expect(maxPostTags, 20);
   });
 
+  test('キャプションは 10000 文字まで（Web と同じ）', () {
+    expect(maxCaptionLength, 10000);
+  });
+
   Future<Text> pump(WidgetTester tester, int count, int max) async {
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: PostCharCount(count, max))));
     return tester.widget<Text>(find.byType(Text));
