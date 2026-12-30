@@ -70,6 +70,13 @@ class _GenerationHistoryState extends State<GenerationHistory> {
                 SliverToBoxAdapter(child: _HistoryFilterBar(controller: c)),
                 // 生成中は「アプリを閉じても続く・終わったら通知」を出す（待たずに閉じてよいと分かるように）
                 if (busy.isNotEmpty) const SliverToBoxAdapter(child: _KeepsRunningHint()),
+                if (c.historyOldestFirst)
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+                      child: Text(tr('古い順に表示しています（生成中の分は新しい順に戻すと出ます）', 'Showing oldest first (running images appear in newest-first order)'), style: TextStyle(color: context.muted, fontSize: 11.5)),
+                    ),
+                  ),
                 if (c.historyLoading && isEmpty)
                   SliverPadding(
                     padding: const EdgeInsets.all(12),
@@ -218,6 +225,13 @@ class _HistoryFilterBar extends StatelessWidget {
             label: Text(c.historyMinRating > 0 ? tr('★${c.historyMinRating} 以上', '★${c.historyMinRating}+') : tr('お気に入り', 'Favorites')),
             selected: c.historyMinRating > 0,
             onSelected: (_) => c.setHistoryFilter(minRating: c.historyMinRating >= 5 ? 0 : c.historyMinRating + 1),
+          ),
+          const SizedBox(width: 8),
+          FilterChip(
+            avatar: const Icon(Icons.arrow_upward_rounded, size: 16),
+            label: Text(tr('古い順', 'Oldest first')),
+            selected: c.historyOldestFirst,
+            onSelected: (v) => c.setHistoryFilter(oldestFirst: v),
           ),
           const SizedBox(width: 8),
           FilterChip(
