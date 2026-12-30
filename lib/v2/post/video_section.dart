@@ -56,7 +56,7 @@ Future<(Duration, EncodedImage)?> captureInitialThumbnail(String path, Duration 
   return full == null ? null : (at, full);
 }
 
-/// まだ動画を選んでいないときの枠。上限を先に見せる（Web の「MP4・32MBまで」「30秒まで」）
+/// まだ動画を選んでいないときの枠。上限を先に見せる（Web の「MP4・200MBまで」「3分まで」）
 class VideoPickPanel extends StatelessWidget {
   const VideoPickPanel({super.key, required this.limits, required this.onPick, this.loading = false});
 
@@ -89,15 +89,15 @@ class VideoPickPanel extends StatelessWidget {
               const SizedBox(height: Ds.s8),
               Text(
                 tr(
-                  'MP4・MOV／${formatVideoBytes(maxVideoFileBytes)}まで／${limits.maxDurationSeconds}秒まで',
-                  'MP4 or MOV / up to ${formatVideoBytes(maxVideoFileBytes)} / up to ${limits.maxDurationSeconds}s',
+                  'MP4・MOV／${formatVideoBytes(maxVideoFileBytes)}まで／${limits.maxDurationMinutes}分まで',
+                  'MP4 or MOV / up to ${formatVideoBytes(maxVideoFileBytes)} / up to ${limits.maxDurationMinutes} min',
                 ),
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 12.5, color: context.muted, fontWeight: FontWeight.w600),
               ),
               const SizedBox(height: Ds.s4),
               Text(
-                tr('無料ユーザは1日合計60秒まで、サブスク加入ユーザは1日合計180秒まで', 'Free users: up to 60 total seconds/day. Subscribers: up to 180 total seconds/day.'),
+                videoDailyLimitNote(),
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 11, color: context.muted),
               ),

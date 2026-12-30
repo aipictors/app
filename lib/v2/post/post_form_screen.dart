@@ -7,6 +7,7 @@ import 'package:aipictors/v2/core/api.dart';
 import 'package:aipictors/v2/core/design.dart';
 import 'package:aipictors/v2/core/l10n.dart';
 import 'package:aipictors/v2/core/nav.dart';
+import 'package:aipictors/v2/post/ai_model_categories.dart';
 import 'package:aipictors/v2/post/post_api.dart';
 import 'package:aipictors/v2/post/post_event.dart';
 import 'package:aipictors/v2/post/post_tags.dart';
@@ -92,6 +93,15 @@ class _PostFormScreenState extends State<PostFormScreen> {
 
   bool get _isVideo => _draft.workType == 'VIDEO';
 
+  /// 使用AI の一覧・前回のモデルを分ける種類（動画と、画像・小説・コラム）
+  AiModelMedia get _aiMedia => _isVideo ? AiModelMedia.video : AiModelMedia.image;
+
+  /// 自分で選んだモデルを、この種類の投稿の前回のモデルとして覚える
+  void _onModelChanged(String? id) {
+    setState(() => _draft.modelId = id);
+    AiModelPrefs.saveLastModelId(_aiMedia, id);
+  }
+
   /// 動画（workType が VIDEO のとき）
   VideoUploadLimits _videoLimits = VideoUploadLimits.of(null);
   PickedVideo? _video;
@@ -165,6 +175,11 @@ class _PostFormScreenState extends State<PostFormScreen> {
       }
       if (widget.generationNanoid != null && _images.isEmpty && StorePolicy.allowsGeneration) await _loadGeneration(widget.generationNanoid!, options);
       if (!_isEdit) await _applyEvent(options);
+      // 新規投稿だけ、前回選んだモデルを入れる（編集では作品のモデルを上書きしない。生成履歴から来たときも生成したモデルを優先する）
+      if (!_isEdit && !_isText && _draft.modelId == null) {
+        final last = usableLastAiModel(selectableAiModels(options.models, null), await AiModelPrefs.loadLastModelId(_aiMedia), _aiMedia);
+        if (last != null) _draft.modelId = last.id;
+      }
       for (final bytes in widget.debugImages ?? const <Uint8List>[]) {
         _images.add(PostImage.local(await ImageTools.normalize(bytes)));
       }
@@ -202,7 +217,7 @@ class _PostFormScreenState extends State<PostFormScreen> {
     if (result == null) throw ApiException(tr('生成した画像が見つかりませんでした', 'Generated image not found'));
     final response = await http.get(Uri.parse(result.imageUrl)).timeout(const Duration(seconds: 60));
     if (response.statusCode != 200) throw ApiException(tr('生成した画像を読み込めませんでした', 'Couldn\'t load the generated image'));
-    _images.add(PostImage.local(await ImageTools.normalize(response.bodyBytes)));
+    _images.add(PostImage.local(await ImageTools.normalize(response.bodyBytes), generationNanoid: nanoid));
     _draft.pngInfo = ImageTools.readGenerationParams(response.bodyBytes)?.source;
     _prompt.text = result.prompt;
     _negative.text = result.negativePrompt;
@@ -374,10 +389,7 @@ class _PostFormScreenState extends State<PostFormScreen> {
     if (first == null && mounted) context.toast(tr('サムネイルを作れませんでした。画像を選んでください', 'Couldn\'t make a thumbnail. Choose an image'), error: true);
   }
 
-  String _videoLimitText() => tr(
-    'MP4・MOV／${formatVideoBytes(maxVideoFileBytes)}まで／1本${_videoLimits.maxDurationSeconds}秒まで（1日合計${_videoLimits.dailyTotalDurationSeconds}秒まで）',
-    'MP4 or MOV / up to ${formatVideoBytes(maxVideoFileBytes)} / up to ${_videoLimits.maxDurationSeconds}s each (${_videoLimits.dailyTotalDurationSeconds}s total per day)',
-  );
+  String _videoLimitText() => videoLimitSummary(_videoLimits);
 
   void _onScrub(Duration at) {
     final player = _player;
@@ -473,6 +485,7 @@ class _PostFormScreenState extends State<PostFormScreen> {
       final added = await PostApi.createAiModel(name);
       final models = _options!.models;
       if (!models.any((m) => m.id == added.id)) models.add(added);
+      AiModelPrefs.saveLastModelId(_aiMedia, added.id);
       if (mounted) context.toast(tr('「${added.name}」を選びました', 'Selected "${added.name}"'));
       return added;
     } on ApiException catch (e) {
@@ -856,11 +869,12 @@ class _PostFormScreenState extends State<PostFormScreen> {
               _Select(
                 value: _draft.modelId,
                 none: tr('選択しない', 'None'),
-                items: options.models,
+                items: selectableAiModels(options.models, _draft.modelId),
                 title: tr('AI モデル', 'AI model'),
                 searchable: true,
+                aiMedia: _aiMedia,
                 onAdd: _addModel,
-                onChanged: (v) => setState(() => _draft.modelId = v),
+                onChanged: _onModelChanged,
               ),
               // 動画は生成情報を送らない（Web の toVideoWorkInput）。Android 版は生成情報の欄を出さない
               if (!_isVideo && StorePolicy.allowsGeneration) ...[
@@ -1215,13 +1229,16 @@ class _Row extends StatelessWidget {
 
 /// 1 つ選ぶ（下から出るシート）
 class _Select extends StatelessWidget {
-  const _Select({required this.value, required this.none, required this.items, required this.title, required this.onChanged, this.searchable = false, this.onAdd});
+  const _Select({required this.value, required this.none, required this.items, required this.title, required this.onChanged, this.searchable = false, this.aiMedia, this.onAdd});
 
   final String? value;
   final String none;
   final List<NamedOption> items;
   final String title;
   final bool searchable;
+
+  /// 指定すると、使用AI のようにまとまりごとに畳んで出す（種類に合わないモデルは外す）
+  final AiModelMedia? aiMedia;
   final ValueChanged<String?> onChanged;
 
   /// 検索語が一覧にないとき「追加」を出す
@@ -1235,13 +1252,16 @@ class _Select extends StatelessWidget {
       icon: Icons.tune_rounded,
       label: current ?? none,
       onTap: () async {
+        final media = aiMedia;
+        final collapsed = media == null ? null : await AiModelPrefs.loadCollapsed(media);
+        if (!context.mounted) return;
         final picked = await showModalBottomSheet<_Picked>(
           context: context,
           isScrollControlled: true,
           useSafeArea: true,
           showDragHandle: true,
           backgroundColor: context.surfaceCard,
-          builder: (_) => _SelectSheet(title: title, none: none, items: items, selected: value, searchable: searchable, onAdd: onAdd),
+          builder: (_) => _SelectSheet(title: title, none: none, items: items, selected: value, searchable: searchable, onAdd: onAdd, aiMedia: media, savedCollapsed: collapsed),
         );
         if (picked != null) onChanged(picked.id);
       },
@@ -1256,7 +1276,7 @@ class _Picked {
 }
 
 class _SelectSheet extends StatefulWidget {
-  const _SelectSheet({required this.title, required this.none, required this.items, required this.selected, required this.searchable, this.onAdd});
+  const _SelectSheet({required this.title, required this.none, required this.items, required this.selected, required this.searchable, this.onAdd, this.aiMedia, this.savedCollapsed});
 
   final String title;
   final String none;
@@ -1264,6 +1284,10 @@ class _SelectSheet extends StatefulWidget {
   final String? selected;
   final bool searchable;
   final Future<NamedOption?> Function(String name)? onAdd;
+  final AiModelMedia? aiMedia;
+
+  /// 前に畳んでいたまとまり（null はまだ決めていない）
+  final List<AiModelCategory>? savedCollapsed;
 
   @override
   State<_SelectSheet> createState() => _SelectSheetState();
@@ -1272,6 +1296,56 @@ class _SelectSheet extends StatefulWidget {
 class _SelectSheetState extends State<_SelectSheet> {
   String _q = '';
   bool _adding = false;
+  List<AiModelCategory>? _collapsed;
+
+  @override
+  void initState() {
+    super.initState();
+    final media = widget.aiMedia;
+    if (media != null) {
+      final selected = widget.items.where((i) => i.id == widget.selected).firstOrNull;
+      _collapsed = effectiveCollapsedCategories(widget.savedCollapsed, selected == null ? null : toAiModelCategory(selected.name));
+    }
+  }
+
+  void _toggle(AiModelCategory c) {
+    final next = _collapsed!.contains(c) ? _collapsed!.where((x) => x != c).toList() : [..._collapsed!, c];
+    setState(() => _collapsed = next);
+    AiModelPrefs.saveCollapsed(widget.aiMedia!, next);
+  }
+
+  Widget _item(NamedOption i, {double indent = 0}) => ListTile(
+    contentPadding: EdgeInsets.only(left: 16 + indent, right: 16),
+    title: Text(i.name, maxLines: 2, overflow: TextOverflow.ellipsis),
+    selected: i.id == widget.selected,
+    onTap: () => Navigator.pop(context, _Picked(i.id)),
+  );
+
+  /// まとまりごとの見出し（押して開け閉め）と、開いているまとまりのモデル。検索中は全部広げる
+  List<Widget> _grouped(BuildContext context, List<NamedOption> items) {
+    final searching = _q.trim().isNotEmpty;
+    final groups = groupAiModels(items, widget.aiMedia!, selectedId: widget.selected, isSearching: searching);
+    return [
+      for (final g in groups) ...[
+        Builder(builder: (context) {
+          final closed = !searching && _collapsed!.contains(g.category);
+          return InkWell(
+            onTap: () => _toggle(g.category),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: Ds.s16, vertical: Ds.s12),
+              child: Row(children: [
+                Icon(closed ? Icons.chevron_right_rounded : Icons.expand_more_rounded, size: 18, color: context.muted),
+                const SizedBox(width: Ds.s4),
+                Expanded(child: Text(aiModelCategoryLabel(g.category), style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5, color: context.muted))),
+                Text('${g.models.length}', style: TextStyle(fontSize: 12, color: context.muted)),
+              ]),
+            ),
+          );
+        }),
+        if (searching || !_collapsed!.contains(g.category)) for (final i in g.models) _item(i, indent: Ds.s16),
+      ],
+    ];
+  }
 
   Future<void> _add(String name) async {
     setState(() => _adding = true);
@@ -1312,12 +1386,10 @@ class _SelectSheetState extends State<_SelectSheet> {
                 onTap: _adding ? null : () => _add(newName),
               ),
             ListTile(title: Text(widget.none), selected: widget.selected == null, onTap: () => Navigator.pop(context, const _Picked(null))),
-            for (final i in items)
-              ListTile(
-                title: Text(i.name, maxLines: 2, overflow: TextOverflow.ellipsis),
-                selected: i.id == widget.selected,
-                onTap: () => Navigator.pop(context, _Picked(i.id)),
-              ),
+            if (widget.aiMedia != null)
+              ..._grouped(context, items)
+            else
+              for (final i in items) _item(i),
           ]),
         ),
       ]),

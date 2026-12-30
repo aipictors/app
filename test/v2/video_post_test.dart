@@ -5,18 +5,39 @@ import 'package:image/image.dart' as img;
 
 void main() {
   group('上限（Web の getVideoUploadLimits と同じ）', () {
-    test('サブスク加入は 1 本 60 秒・1 日 180 秒、ほかは 30 秒・60 秒', () {
+    test('サブスク加入は 1 本 5 分・1 日 15 分、ほかは 3 分・6 分', () {
       for (final t in ['LITE', 'STANDARD', 'PREMIUM']) {
         final l = VideoUploadLimits.of(t);
-        expect((l.isSubscribed, l.maxDurationSeconds, l.dailyTotalDurationSeconds), (true, 60, 180));
+        expect((l.isSubscribed, l.maxDurationSeconds, l.dailyTotalDurationSeconds), (true, 300, 900));
       }
       for (final t in [null, 'TWO_DAYS', 'FREE']) {
         final l = VideoUploadLimits.of(t);
-        expect((l.isSubscribed, l.maxDurationSeconds, l.dailyTotalDurationSeconds), (false, 30, 60));
+        expect((l.isSubscribed, l.maxDurationSeconds, l.dailyTotalDurationSeconds), (false, 180, 360));
       }
     });
 
-    test('ファイルは 32MB まで', () => expect(maxVideoFileBytes, 32 * 1024 * 1024));
+    test('表示は分', () {
+      expect(VideoUploadLimits.free.maxDurationMinutes, 3);
+      expect(VideoUploadLimits.free.dailyTotalDurationMinutes, 6);
+      expect(VideoUploadLimits.subscribed.maxDurationMinutes, 5);
+      expect(VideoUploadLimits.subscribed.dailyTotalDurationMinutes, 15);
+    });
+
+    test('ファイルは直接送れば 200MB まで、Worker 経由は 100MB まで', () {
+      expect(maxVideoFileBytes, 200 * 1024 * 1024);
+      expect(proxyVideoUploadMaxBytes, 100 * 1024 * 1024);
+    });
+
+    test('送り先の応答: 断られたら理由で止め、読めなければ Worker 経由に戻す', () {
+      const ok = '{"error":null,"data":{"uid":"d1","uploadURL":"https://upload.videodelivery.net/d1","url":"https://iframe.videodelivery.net/d1"}}';
+      final t = parseDirectTargetResponse(200, ok)!;
+      expect((t.uid, t.uploadUrl, t.url), ('d1', 'https://upload.videodelivery.net/d1', 'https://iframe.videodelivery.net/d1'));
+      expect(() => parseDirectTargetResponse(429, '{"error":"本日の動画のアップロードは5回までです","data":null}'), throwsA(predicate((e) => e.toString().contains('5回'))));
+      expect(() => parseDirectTargetResponse(400, '{}'), throwsException);
+      expect(parseDirectTargetResponse(502, '{}'), isNull);
+      expect(parseDirectTargetResponse(404, '<html>'), isNull);
+      expect(parseDirectTargetResponse(200, '{"data":{"uid":"x"}}'), isNull);
+    });
   });
 
   group('選んだ時点の判定', () {
@@ -39,19 +60,19 @@ void main() {
 
     test('大きさの上限を超えると、その動画の大きさと上限を伝える', () {
       expect(check('a.mp4', maxVideoFileBytes, 5000), isNull);
-      final e = check('a.mp4', 40 * 1024 * 1024, 5000)!;
-      expect(e, contains('40MB'));
-      expect(e, contains('32MB'));
+      final e = check('a.mp4', 240 * 1024 * 1024, 5000)!;
+      expect(e, contains('240MB'));
+      expect(e, contains('200MB'));
     });
 
     test('長さは上限 + 1 秒まで通し、超えると長さと上限を伝える', () {
-      expect(check('a.mp4', 1, 30000), isNull);
-      expect(check('a.mp4', 1, 30030), isNull);
-      expect(check('a.mp4', 1, 31000), isNull);
-      final e = check('a.mp4', 1, 31400)!;
-      expect(e, contains('31.4'));
-      expect(e, contains('30'));
-      expect(videoPickError(path: 'a.mp4', bytes: 1, duration: const Duration(seconds: 45), limits: VideoUploadLimits.of('STANDARD')), isNull);
+      expect(check('a.mp4', 1, 180000), isNull);
+      expect(check('a.mp4', 1, 180030), isNull);
+      expect(check('a.mp4', 1, 181000), isNull);
+      final e = check('a.mp4', 1, 181400)!;
+      expect(e, contains('3分'));
+      expect(videoPickError(path: 'a.mp4', bytes: 1, duration: const Duration(seconds: 250), limits: VideoUploadLimits.of('STANDARD')), isNull);
+      expect(videoPickError(path: 'a.mp4', bytes: 1, duration: const Duration(milliseconds: 301500), limits: VideoUploadLimits.of('STANDARD')), contains('5分'));
     });
 
     test('長さが読めない動画は弾く', () => expect(check('a.mp4', 1, 0), isNotNull));

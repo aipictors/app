@@ -12,7 +12,8 @@ import 'package:http/http.dart' as http;
 const maxPostImages = 200;
 const maxPostTags = 20;
 const maxTitleLength = 120;
-const maxCaptionLength = 3000;
+/// Web の CAPTION_MAX_LENGTH と同じ（API 側に上限はない）。英語のキャプション欄はアプリにない
+const maxCaptionLength = 10000;
 
 Map<String, String> get accessTypeLabels => {
   'PUBLIC': tr('公開', 'Public'),
@@ -51,12 +52,17 @@ class GenerationPrefill {
 }
 
 class PostImage {
-  PostImage.local(EncodedImage this.encoded) : url = null;
+  PostImage.local(EncodedImage this.encoded, {this.generationNanoid}) : url = null;
 
-  PostImage.remote(String this.url) : encoded = null;
+  PostImage.remote(String this.url)
+      : encoded = null,
+        generationNanoid = null;
 
   final EncodedImage? encoded;
   final String? url;
+
+  /// 生成履歴から選んだ画像の nanoid（投稿したら作品とつなぐ）
+  final String? generationNanoid;
 
   /// 並べ替えの目印
   late final Object key = Object();
@@ -411,11 +417,35 @@ query AppPostGenerationResult($where: ImageGenerationResultsWhereInput) {
       return 'dry-run';
     }
     final wait = delay ?? Future<void>.delayed;
-    return _createWithRetry(input, hash, wait, onProgress);
+    final id = await _createWithRetry(input, hash, wait, onProgress);
+    await linkWorkToGenerations(id, [for (final image in images) if (image.generationNanoid != null) image.generationNanoid!]);
+    return id;
+  }
+
+  /// 投稿した作品と生成画像をつなぐ（生成履歴の「投稿済み」の印。Web の linkWorkToGenerations と同じ）。
+  /// 失敗しても投稿には関係ないので、何もしない
+  static Future<void> linkWorkToGenerations(String workId, List<String> generationNanoids) async {
+    if (generationNanoids.isEmpty || workId == 'dry-run') return;
+    try {
+      await Api.mutate(
+        r'mutation AppLinkWorkToGenerations($workId: ID!, $generationNanoids: [String!]!) { linkWorkToGenerations(workId: $workId, generationNanoids: $generationNanoids) }',
+        variables: {'workId': workId, 'generationNanoids': generationNanoids},
+      );
+    } on ApiException {
+      // 印が付かないだけ
+    }
   }
 
   static Future<String> createWithRetry(Map<String, dynamic> input, String hash, Future<void> Function(Duration) wait, void Function(double) onProgress) =>
       _createWithRetry(input, hash, wait, onProgress);
+
+  /// 端末とサーバーの時計のずれの許容（秒）
+  static const clockSkewSeconds = 120;
+
+  /// 再試行で同じ画像の作品が見つかったとき、それを今回の投稿とみなしてよいか（Web の use-post-image-submit と同じ）。
+  /// 他人の作品は今回の投稿ではない。自分の作品でも、投稿を始める前からある作品（コラムの表紙に同じ画像を使った等）は今回の投稿ではない
+  static bool isThisPostsWork({required String? existingUserId, required String? viewerId, required int createdAt, required int startedAt}) =>
+      existingUserId != null && existingUserId == viewerId && createdAt >= startedAt - clockSkewSeconds;
 
   /// 作品の作成だけやり直す。前回の要求が届いていたときは二重に作らない（Web と同じ）
   static Future<String> _createWithRetry(
@@ -425,6 +455,8 @@ query AppPostGenerationResult($where: ImageGenerationResultsWhereInput) {
     void Function(double) onProgress,
   ) async {
     const maxRetries = 3;
+    // 投稿を始めた時刻（秒）。再試行で見つかった作品が今回の投稿かを見分ける
+    final startedAt = DateTime.now().millisecondsSinceEpoch ~/ 1000;
     ApiException? last;
     for (var retry = 0; retry <= maxRetries; retry++) {
       try {
@@ -433,11 +465,11 @@ query AppPostGenerationResult($where: ImageGenerationResultsWhereInput) {
           final data = await Api.query(r'''
 query AppWorkByImageHash($imageHash: String!) {
   viewer { id user { id } }
-  workByImageHash(imageHash: $imageHash) { id user { id } }
+  workByImageHash(imageHash: $imageHash) { id createdAt user { id } }
 }''', variables: {'imageHash': hash});
           final existing = data.obj('workByImageHash');
           final viewerId = data.obj('viewer')?.obj('user')?.str('id');
-          if (existing != null && existing.obj('user')?.str('id') == viewerId) return existing.str('id');
+          if (existing != null && isThisPostsWork(existingUserId: existing.obj('user')?.str('id'), viewerId: viewerId, createdAt: existing.integer('createdAt'), startedAt: startedAt)) return existing.str('id');
         }
         final data = await Api.mutate(
           r'mutation AppCreateWork($input: CreateWorkInput!) { createWork(input: $input) { id } }',
