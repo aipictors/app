@@ -332,6 +332,8 @@ class ChatPlanner {
 
   static String loraFamily(String name) {
     final n = name.replaceAll(RegExp(r'\.safetensors$', caseSensitive: false), '');
+    // 公式の Anima 用 LoRA（名前が _anima で終わる）は SD のモデルには掛けない
+    if (RegExp(r'_anima$', caseSensitive: false).hasMatch(n)) return 'ANIMA';
     if (_officialSdxlLoras.contains(n) || _sdxlLoraName.hasMatch(n)) return 'SDXL';
     return 'SD1';
   }

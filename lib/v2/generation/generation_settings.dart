@@ -287,7 +287,7 @@ class GenRules {
 
 /// 選んだ LoRA
 class LoraPick {
-  LoraPick({required this.name, required this.weight, this.label, this.thumbnailUrl});
+  LoraPick({required this.name, required this.weight, this.label, this.thumbnailUrl, this.family});
 
   /// <lora:NAME:w> の NAME（みんなのモデルは user_xxx）
   final String name;
@@ -295,16 +295,19 @@ class LoraPick {
   final String? label;
   final String? thumbnailUrl;
 
+  /// みんなのモデルの LoRA の系統（SD1 / SDXL / ZIMAGE / ANIMA。分からなければ null。公式は名前から決めるので持たない）
+  final String? family;
+
   bool get isUserModel => name.startsWith('user_');
 
-  Map<String, dynamic> toJson() => {'name': name, 'weight': weight, 'label': label, 'thumb': thumbnailUrl};
+  Map<String, dynamic> toJson() => {'name': name, 'weight': weight, 'label': label, 'thumb': thumbnailUrl, if (family != null) 'family': family};
 
   static LoraPick? fromJson(Object? j) {
     if (j is! Map) return null;
     final name = j['name']?.toString() ?? '';
     if (name.isEmpty) return null;
     final w = j['weight'];
-    return LoraPick(name: name, weight: w is num ? w.toDouble() : 1, label: j['label']?.toString(), thumbnailUrl: j['thumb']?.toString());
+    return LoraPick(name: name, weight: w is num ? w.toDouble() : 1, label: j['label']?.toString(), thumbnailUrl: j['thumb']?.toString(), family: j['family']?.toString());
   }
 }
 
