@@ -64,6 +64,7 @@ class WebLinks {
       case 'themes':
       case 'models':
       case 'novels':
+      case 'videos':
       case 'notes':
       case 'new-works':
       case 'announcements':
@@ -102,7 +103,8 @@ class WebLinks {
       }
       final inApp = _inAppPath(_path(u));
       if (inApp != null) {
-        context.push(inApp);
+        // 動画を探すは条件（?q=&tag=&sort=…）もそのまま渡す
+        context.push(inApp == '/videos' && u.query.isNotEmpty ? '/videos?${u.query}' : inApp);
         return;
       }
     }

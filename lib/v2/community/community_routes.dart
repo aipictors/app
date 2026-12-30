@@ -23,7 +23,6 @@ final List<RouteBase> communityRoutes = [
   _browse('/posts/3d', '3D', const {'style': 'REAL', 'workType': 'WORK'}),
   _browse('/novels', '小説', const {'workType': 'NOVEL'}),
   _browse('/notes', 'ノート', const {'workType': 'COLUMN'}),
-  _browse('/videos', '動画', const {'workType': 'VIDEO'}),
   GoRoute(path: '/ai-rankings', builder: (context, state) => const AiRankingScreen()),
   GoRoute(path: '/coin-rankings', builder: (context, state) => const SupportRankingScreen()),
   GoRoute(path: '/themes', builder: (context, state) => const ThemesScreen()),

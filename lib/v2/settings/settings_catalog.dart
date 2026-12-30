@@ -195,6 +195,18 @@ const settingsCatalog = <SettingsSection>[
       ],
     ),
     SettingsItem(
+      id: 'translationNames',
+      icon: Icons.translate_rounded,
+      ja: '翻訳で使う名前',
+      en: 'Names for translation',
+      path: '/settings/translation-names',
+      loginOnly: true,
+      keywords: ['翻訳', 'ほんやく', '英訳', '英語', 'キャラ名', 'きゃらめい', '固有名詞', 'こゆうめいし', '名前', '用語', '辞書', 'translation', 'translate', 'name', 'glossary'],
+      inner: [
+        SettingsInner('名前と英語のつづりを登録', 'Register names and English spellings', ['登録', 'register']),
+      ],
+    ),
+    SettingsItem(
       id: 'frames',
       icon: Icons.auto_awesome_outlined,
       ja: 'アイコン枠・ヘッダー枠',

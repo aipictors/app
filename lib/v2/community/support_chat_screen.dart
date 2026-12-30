@@ -6,6 +6,7 @@ import 'package:aipictors/v2/community/web_links.dart';
 import 'package:aipictors/v2/core/store_policy.dart';
 import 'package:aipictors/v2/core/api.dart';
 import 'package:aipictors/v2/core/design.dart';
+import 'package:aipictors/v2/core/l10n.dart';
 import 'package:aipictors/v2/core/nav.dart';
 import 'package:aipictors/v2/widgets/common.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -56,12 +57,18 @@ class _SupportChatScreenState extends State<SupportChatScreen> {
   final _scroll = ScrollController();
   Map<String, dynamic>? _ticket;
   List<Map<String, dynamic>> _messages = [];
+
+  /// 相談の一覧（thread が返す tickets。新しい相談を始めると画面から消えるので、ここから開き直す）
+  List<Map<String, dynamic>> _tickets = [];
   bool _loading = true;
   bool _sending = false;
   String? _pending;
   String? _error;
 
   bool get _resolved => _ticket?.str('status') == 'resolved';
+
+  /// いま開いている相談のほかの相談
+  List<Map<String, dynamic>> get _pastTickets => _tickets.where((t) => t.str('id') != _ticket?.str('id')).toList();
 
   @override
   void initState() {
@@ -82,17 +89,19 @@ class _SupportChatScreenState extends State<SupportChatScreen> {
 
   List<Map<String, dynamic>> _toMessages(dynamic v) => v is List ? v.whereType<Map>().map((m) => Map<String, dynamic>.from(m)).toList() : [];
 
-  Future<void> _load() async {
+  /// [ticketId] を渡すとその相談を開く（以前の相談）
+  Future<void> _load({String? ticketId}) async {
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      final data = await _SupportApi.call('thread', {});
+      final data = await _SupportApi.call('thread', {if (ticketId != null) 'ticketId': ticketId});
       if (!mounted) return;
       setState(() {
         _ticket = data.obj('ticket');
         _messages = _toMessages(data['messages']);
+        if (data['tickets'] is List) _tickets = _toMessages(data['tickets']);
         _loading = false;
       });
       _toBottom();
@@ -209,6 +218,7 @@ class _SupportChatScreenState extends State<SupportChatScreen> {
         ],
       ),
       body: Column(children: [
+        if (_pastTickets.isNotEmpty) SupportPastTickets(tickets: _pastTickets, busy: _loading || _sending, onOpen: (id) => _load(ticketId: id)),
         Expanded(
           child: _loading
               ? const SkeletonList(count: 5)
@@ -301,6 +311,52 @@ class _SupportBubble extends StatelessWidget {
         child: mine
             ? SelectableText(message.str('body'), style: TextStyle(color: context.cs.onPrimary, height: 1.45))
             : AppMarkdown(message.str('body')),
+      ),
+    );
+  }
+}
+
+/// 以前の相談（新しい相談を始めても、運営の返事を含めてここから開き直せる）
+class SupportPastTickets extends StatelessWidget {
+  const SupportPastTickets({super.key, required this.tickets, required this.busy, required this.onOpen});
+
+  final List<Map<String, dynamic>> tickets;
+  final bool busy;
+  final ValueChanged<String> onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(border: Border(bottom: BorderSide(color: context.hairline))),
+      child: Theme(
+        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+        child: ExpansionTile(
+          dense: true,
+          tilePadding: const EdgeInsets.symmetric(horizontal: Ds.s16),
+          title: Text(
+            tr('以前の相談を見る（${tickets.length}件）', 'Past conversations (${tickets.length})'),
+            style: TextStyle(color: context.muted, fontSize: 13.5),
+          ),
+          children: [
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 220),
+              child: ListView(shrinkWrap: true, children: [
+                for (final t in tickets)
+                  ListTile(
+                    dense: true,
+                    enabled: !busy,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: Ds.s16),
+                    title: Text(t.strOrNull('summary') ?? tr('お問い合わせ', 'Support request'), maxLines: 1, overflow: TextOverflow.ellipsis),
+                    trailing: Text(
+                      '${t.str('status') == 'resolved' ? tr('解決済み・', 'Resolved · ') : ''}${formatDateL10n(t['updatedAt'])}',
+                      style: TextStyle(color: context.muted, fontSize: 12),
+                    ),
+                    onTap: () => onOpen(t.str('id')),
+                  ),
+              ]),
+            ),
+          ],
+        ),
       ),
     );
   }

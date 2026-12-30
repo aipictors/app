@@ -85,11 +85,11 @@ Map<String, dynamic>? creatorRewardsDebugSample(String? tab) {
   if (!kDebugMode || tab == null || !tab.startsWith('sample:')) return null;
   final ready = tab == 'sample:ready';
   return {
-    'config': {'enabled': true, 'rateMilliyen': 500, 'holdDays': 7, 'closeDays': [10, 25], 'minYen': 3000, 'maxYen': 100000, 'feeYen': 500, 'withholdingPpm': 102100, 'newAccountDays': 30, 'newAccountMaxYen': 30000},
+    'config': {'enabled': true, 'rateMilliyen': 500, 'holdDays': 7, 'closeDays': [10, 25], 'minYen': 1000, 'maxYen': 100000, 'feeYen': 250, 'withholdingPpm': 102100, 'newAccountDays': 30, 'newAccountMaxYen': 30000},
     'joined': true,
     'onboardingAvailable': true,
     'profile': {'payoutReady': ready, 'hasAccount': ready, 'taxKind': ready ? 'INDIVIDUAL' : null, 'needsNewTerms': false},
-    'balances': {'holdingYen': 1250, 'availableYen': 4000, 'inPayoutYen': 0, 'paidYen': ready ? 3092 : 0},
+    'balances': {'holdingYen': 1250, 'availableYen': 4000, 'inPayoutYen': 0, 'paidYen': ready ? 3342 : 0},
     'nextCloseAt': 1795575600,
     'earnings': [
       {'id': 3, 'kind': 'SUPPORT', 'workId': '1', 'coins': 2500, 'amountYen': 1250, 'status': 'HOLDING', 'createdAt': 1795100000, 'availableAt': 1795704800},
@@ -97,7 +97,7 @@ Map<String, dynamic>? creatorRewardsDebugSample(String? tab) {
     ],
     'payouts': ready
         ? [
-            {'id': 'cp_1', 'period': '2026-11-10', 'status': 'SENT', 'grossYen': 4000, 'withholdingYen': 408, 'feeYen': 500, 'netYen': 3092, 'sentAt': 1794800000},
+            {'id': 'cp_1', 'period': '2026-11-10', 'status': 'SENT', 'grossYen': 4000, 'withholdingYen': 408, 'feeYen': 250, 'netYen': 3342, 'sentAt': 1794800000},
           ]
         : [],
   };
