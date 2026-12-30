@@ -12,22 +12,47 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:image/image.dart' as img;
 
-/// Web の MAX_VIDEO_FILE_SIZE_BYTES と同じ
-const maxVideoFileBytes = 32 * 1024 * 1024;
+/// Web の MAX_VIDEO_FILE_SIZE_BYTES と同じ（Stream への直接アップロードの 1 回の上限）
+const maxVideoFileBytes = 200 * 1024 * 1024;
 
-/// Web の getVideoUploadLimits と同じ（サブスク加入で 1 本 60 秒・1 日 180 秒、ほかは 30 秒・60 秒）
+/// /api/upload-stream-video（Worker 経由）で 1 回に送れる上限。直接アップロードを使えないときはこちらに戻る
+const proxyVideoUploadMaxBytes = 100 * 1024 * 1024;
+
+/// Web の getVideoUploadLimits と同じ（サブスク加入で 1 本 5 分・1 日 15 分、ほかは 3 分・6 分）
 class VideoUploadLimits {
   const VideoUploadLimits._(this.isSubscribed, this.maxDurationSeconds, this.dailyTotalDurationSeconds);
 
   factory VideoUploadLimits.of(String? passType) {
     final subscribed = passType == 'LITE' || passType == 'STANDARD' || passType == 'PREMIUM';
-    return subscribed ? const VideoUploadLimits._(true, 60, 180) : const VideoUploadLimits._(false, 30, 60);
+    return subscribed ? const VideoUploadLimits._(true, 300, 900) : const VideoUploadLimits._(false, 180, 360);
   }
+
+  /// 無料の上限（案内の文に出す）
+  static const free = VideoUploadLimits._(false, 180, 360);
+
+  /// サブスクの上限（案内の文に出す）
+  static const subscribed = VideoUploadLimits._(true, 300, 900);
 
   final bool isSubscribed;
   final int maxDurationSeconds;
   final int dailyTotalDurationSeconds;
+
+  /// 表示用（上限はどれも分単位）
+  int get maxDurationMinutes => maxDurationSeconds ~/ 60;
+  int get dailyTotalDurationMinutes => dailyTotalDurationSeconds ~/ 60;
 }
+
+/// 動画の上限の案内（画像の投稿の枠・動画の枠で共通）
+String videoLimitSummary(VideoUploadLimits limits) => tr(
+  'MP4・MOV／${formatVideoBytes(maxVideoFileBytes)}まで／1本${limits.maxDurationMinutes}分まで（1日合計${limits.dailyTotalDurationMinutes}分まで）',
+  'MP4 or MOV / up to ${formatVideoBytes(maxVideoFileBytes)} / up to ${limits.maxDurationMinutes} min each (${limits.dailyTotalDurationMinutes} min total per day)',
+);
+
+/// 無料とサブスクの 1 日合計の案内
+String videoDailyLimitNote() => tr(
+  '無料ユーザは1日合計${VideoUploadLimits.free.dailyTotalDurationMinutes}分まで、サブスク加入ユーザは1日合計${VideoUploadLimits.subscribed.dailyTotalDurationMinutes}分まで',
+  'Free users: up to ${VideoUploadLimits.free.dailyTotalDurationMinutes} total minutes/day. Subscribers: up to ${VideoUploadLimits.subscribed.dailyTotalDurationMinutes} total minutes/day.',
+);
 
 /// 拡張子からアップロードの Content-Type を決める。Web は MP4 だけだが、iPhone で撮った動画は MOV なので MOV も受ける
 /// （アップロード先の /api/upload-stream-video は video/* を Cloudflare Stream に渡すだけ）
@@ -65,8 +90,8 @@ String? videoPickError({required String path, required int bytes, required Durat
   // Web と同じく上限に 1 秒の余裕を持たせる（「30秒」で書き出した動画も 30.03 秒のように少し長いことが多い）
   if (duration.inMilliseconds > (limits.maxDurationSeconds + videoDurationToleranceSeconds) * 1000) {
     return tr(
-      'この動画は${formatVideoDuration(duration)}です。${limits.maxDurationSeconds}秒までの動画を選んでください',
-      'This video is ${formatVideoDuration(duration)}. Choose one up to ${limits.maxDurationSeconds} seconds',
+      'この動画は${formatVideoDuration(duration)}です。${limits.maxDurationMinutes}分までの動画を選んでください',
+      'This video is ${formatVideoDuration(duration)}. Choose one up to ${limits.maxDurationMinutes} minutes',
     );
   }
   return null;
@@ -138,11 +163,14 @@ class UploadedVideo {
   final String? uid;
 }
 
-/// Web の app/utils/upload-public-video.ts と同じアップロード（送った量で進み具合を返す）
+/// Web の app/utils/upload-public-video.ts と同じアップロード（送った量で進み具合を返す）。
+/// 長さが分かっていれば /api/stream-direct-upload でもらった 1 回だけ使える送り先へ直接送る（200MB まで）。
+/// もらえないとき（API の不調・まだ無い）は今までどおり /api/upload-stream-video（Worker 経由・100MB まで）
 class VideoUploader {
   VideoUploader._();
 
   static const endpoint = 'https://www.aipictors.com/api/upload-stream-video';
+  static const directEndpoint = 'https://www.aipictors.com/api/stream-direct-upload';
 
   /// アップロード先は Firebase のログイントークンで本人を確かめる（Web と同じ。viewer.token は画像の uploader 用）
   static Future<String> _firebaseToken() async {
@@ -151,7 +179,7 @@ class VideoUploader {
     return token;
   }
 
-  static Future<UploadedVideo> upload(String path, String mime, {required void Function(double sent) onProgress}) async {
+  static Future<UploadedVideo> upload(String path, String mime, {required int durationSeconds, required void Function(double sent) onProgress}) async {
     if (postDryRun) {
       for (var i = 1; i <= 10; i++) {
         await Future<void>.delayed(const Duration(milliseconds: 80));
@@ -162,6 +190,87 @@ class VideoUploader {
     final token = await _firebaseToken();
     final file = File(path);
     final length = await file.length();
+    if (durationSeconds > 0) {
+      final direct = await _uploadDirect(file, length, token, durationSeconds, onProgress);
+      if (direct != null) return direct;
+    }
+    if (length > proxyVideoUploadMaxBytes) throw ApiException(tr('動画のアップロードに失敗しました。時間をおいてもう一度お試しください', 'Video upload failed. Please try again later'));
+    return _uploadViaWorker(file, length, mime, token, onProgress);
+  }
+
+  /// 送り先をもらう。長さ・回数の上限やログイン切れで断られたときは、その理由で止める。
+  /// もらえなかったとき（API の不調・404）は null を返して Worker 経由に任せる
+  static Future<DirectUploadTarget?> requestDirectTarget(String token, int length, int durationSeconds, {http.Client? client}) async {
+    final c = client ?? http.Client();
+    try {
+      final res = await c
+          .post(
+            Uri.parse(directEndpoint),
+            headers: {'Authorization': 'Bearer $token', 'Content-Type': 'application/json'},
+            body: jsonEncode({'sizeBytes': length, 'durationSeconds': durationSeconds}),
+          )
+          .timeout(const Duration(seconds: 30));
+      return parseDirectTargetResponse(res.statusCode, res.body);
+    } on ApiException {
+      rethrow;
+    } catch (_) {
+      return null;
+    } finally {
+      if (client == null) c.close();
+    }
+  }
+
+  static Future<UploadedVideo?> _uploadDirect(File file, int length, String token, int durationSeconds, void Function(double sent) onProgress) async {
+    var target = await requestDirectTarget(token, length, durationSeconds);
+    if (target == null) return null;
+    try {
+      return await _sendDirect(file, length, target, onProgress);
+    } on _RetryableUpload {
+      // 送り先は 1 回しか使えないので、送り直すときはもらい直す（Web と同じく 1 回だけ）
+      onProgress(0);
+      final next = await requestDirectTarget(token, length, durationSeconds);
+      if (next != null) target = next;
+      try {
+        return await _sendDirect(file, length, target, onProgress);
+      } on _RetryableUpload catch (e) {
+        throw ApiException(e.message);
+      }
+    }
+  }
+
+  /// Stream の送り先へ multipart で送る（Web の sendDirect と同じ。file 欄だけ）
+  static Future<UploadedVideo> _sendDirect(File file, int length, DirectUploadTarget target, void Function(double sent) onProgress) async {
+    final request = http.MultipartRequest('POST', Uri.parse(target.uploadUrl));
+    var sent = 0;
+    final stream = file.openRead().map((chunk) {
+      sent += chunk.length;
+      onProgress(length == 0 ? 0 : sent / length);
+      return chunk;
+    });
+    request.files.add(http.MultipartFile('file', stream, length, filename: 'upload.mp4'));
+    final client = http.Client();
+    try {
+      final res = await client.send(request).timeout(const Duration(minutes: 30));
+      await res.stream.drain<void>();
+      if (res.statusCode >= 200 && res.statusCode < 300) return UploadedVideo(target.url, target.uid);
+      // サーバーの一時的な不調（5xx）だけ送り直す
+      final message = tr('動画のアップロードに失敗しました', 'Video upload failed');
+      if (res.statusCode >= 500) throw _RetryableUpload(message);
+      throw ApiException(message);
+    } on ApiException {
+      rethrow;
+    } on _RetryableUpload {
+      rethrow;
+    } on TimeoutException {
+      throw _RetryableUpload(tr('動画のアップロードがタイムアウトしました。通信環境を確認してもう一度お試しください', 'Video upload timed out. Check your connection and try again'));
+    } catch (_) {
+      throw _RetryableUpload(tr('動画のアップロードに失敗しました。通信環境を確認してもう一度お試しください', 'Video upload failed. Check your connection and try again'));
+    } finally {
+      client.close();
+    }
+  }
+
+  static Future<UploadedVideo> _uploadViaWorker(File file, int length, String mime, String token, void Function(double sent) onProgress) async {
     final request = http.StreamedRequest('POST', Uri.parse(endpoint))
       ..headers['Authorization'] = 'Bearer $token'
       ..headers['Content-Type'] = mime
@@ -199,6 +308,44 @@ class VideoUploader {
       client.close();
     }
   }
+}
+
+/// Stream から受け取った 1 回だけ使える送り先
+class DirectUploadTarget {
+  const DirectUploadTarget({required this.uid, required this.uploadUrl, required this.url});
+
+  final String uid;
+  final String uploadUrl;
+  final String url;
+}
+
+/// 送り先をもらう API の応答を読む（Web の requestUploadUrl と同じ）。
+/// 400・401・429 は断られた理由で止める。ほかで読めなければ null（Worker 経由に戻す）
+DirectUploadTarget? parseDirectTargetResponse(int status, String body) {
+  Object? json;
+  try {
+    json = body.isEmpty ? null : jsonDecode(body);
+  } on FormatException {
+    json = null;
+  }
+  if (status == 400 || status == 401 || status == 429) {
+    final error = json is Map ? json['error'] : null;
+    throw ApiException(error is String && error.isNotEmpty ? error : tr('動画のアップロードに失敗しました', 'Video upload failed'));
+  }
+  if (status < 200 || status >= 300 || json is! Map) return null;
+  final data = json['data'];
+  if (data is! Map) return null;
+  final uid = data['uid'];
+  final uploadUrl = data['uploadURL'];
+  final url = data['url'];
+  if (uid is! String || uploadUrl is! String || url is! String) return null;
+  return DirectUploadTarget(uid: uid, uploadUrl: uploadUrl, url: url);
+}
+
+class _RetryableUpload implements Exception {
+  _RetryableUpload(this.message);
+
+  final String message;
 }
 
 /// 送信の段階（進み具合の文言）
@@ -362,7 +509,7 @@ class VideoPostApi {
     onProgress(VideoPostPhase.thumbnail, 0.05);
     final thumbs = await _uploadThumbnail(thumbnail, token);
     onProgress(VideoPostPhase.video, 0.2);
-    final uploaded = await VideoUploader.upload(video.path, video.mime, onProgress: (v) => onProgress(VideoPostPhase.video, 0.2 + 0.7 * v));
+    final uploaded = await VideoUploader.upload(video.path, video.mime, durationSeconds: video.durationSeconds, onProgress: (v) => onProgress(VideoPostPhase.video, 0.2 + 0.7 * v));
     final input = videoCreateInput(d, thumbs, uploaded, video.durationSeconds);
     onProgress(VideoPostPhase.creating, 0.92);
     if (postDryRun) {

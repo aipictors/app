@@ -374,10 +374,7 @@ class _PostFormScreenState extends State<PostFormScreen> {
     if (first == null && mounted) context.toast(tr('サムネイルを作れませんでした。画像を選んでください', 'Couldn\'t make a thumbnail. Choose an image'), error: true);
   }
 
-  String _videoLimitText() => tr(
-    'MP4・MOV／${formatVideoBytes(maxVideoFileBytes)}まで／1本${_videoLimits.maxDurationSeconds}秒まで（1日合計${_videoLimits.dailyTotalDurationSeconds}秒まで）',
-    'MP4 or MOV / up to ${formatVideoBytes(maxVideoFileBytes)} / up to ${_videoLimits.maxDurationSeconds}s each (${_videoLimits.dailyTotalDurationSeconds}s total per day)',
-  );
+  String _videoLimitText() => videoLimitSummary(_videoLimits);
 
   void _onScrub(Duration at) {
     final player = _player;
