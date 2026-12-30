@@ -6,6 +6,7 @@ import 'package:aipictors/v2/core/l10n.dart';
 import 'package:aipictors/v2/generation/generation_api.dart';
 import 'package:aipictors/v2/generation/generation_controller.dart';
 import 'package:aipictors/v2/generation/generation_sheets.dart';
+import 'package:aipictors/v2/generation/recent_user_models.dart';
 import 'package:aipictors/v2/widgets/common.dart';
 import 'package:flutter/material.dart';
 
@@ -67,7 +68,18 @@ class _ModelPickerState extends State<_ModelPicker> {
   List<UserModel>? _mine;
   String? _mineError;
 
+  /// 最近使ったみんなのモデル（先頭に小さく並べる）
+  List<UserModel> _recent = const [];
+
   GenController get c => widget.controller;
+
+  @override
+  void initState() {
+    super.initState();
+    RecentUserModels.load().then((list) {
+      if (mounted) setState(() => _recent = list);
+    });
+  }
 
   @override
   void dispose() {
@@ -132,6 +144,8 @@ class _ModelPickerState extends State<_ModelPicker> {
     if (catalog == null) return;
     Ds.success();
     c.settings.selectUserCheckpoint(m, catalog);
+    // 選んだモデルを覚える（R18 は覚えない）
+    unawaited(RecentUserModels.remember(m));
     Navigator.of(context).pop();
   }
 
@@ -184,6 +198,7 @@ class _ModelPickerState extends State<_ModelPicker> {
               ),
             ),
             const SizedBox(height: 10),
+            _recentStrip(),
             PillTabs(labels: _tabs, index: _tab, onChanged: _setTab),
             if (_tab == 0) ...[
               const SizedBox(height: 8),
@@ -204,6 +219,52 @@ class _ModelPickerState extends State<_ModelPicker> {
           ],
         );
       },
+    );
+  }
+
+  /// 最近使ったみんなのモデル（Web の「最近使ったモデル」の枠に並ぶ分。サムネイルの小さな 1 行）
+  Widget _recentStrip() {
+    final list = RecentUserModels.visible(_recent, selectedId: c.settings.userCheckpoint?.id);
+    if (list.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 6),
+          child: Text(tr('最近使ったみんなのモデル', 'Recent community models'), style: TextStyle(color: context.muted, fontSize: 12, fontWeight: FontWeight.w700)),
+        ),
+        SizedBox(
+          height: 64,
+          child: ListView.separated(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            scrollDirection: Axis.horizontal,
+            itemCount: list.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 8),
+            itemBuilder: (context, i) {
+              final m = list[i];
+              return Pressable(
+                onTap: () => _pickUser(m),
+                child: Container(
+                  width: 190,
+                  padding: const EdgeInsets.all(6),
+                  decoration: BoxDecoration(color: context.skeleton, borderRadius: Ds.br(14)),
+                  child: Row(children: [
+                    ClipRRect(borderRadius: Ds.br(10), child: SizedBox(width: 52, height: 52, child: AppImage(m.thumbnailUrl, memCacheWidth: 200))),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(m.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, height: 1.25)),
+                        const SizedBox(height: 2),
+                        Text(m.baseModel, style: TextStyle(fontSize: 10.5, color: context.muted)),
+                      ]),
+                    ),
+                  ]),
+                ),
+              );
+            },
+          ),
+        ),
+      ]),
     );
   }
 

@@ -7,6 +7,7 @@ import 'package:aipictors/v2/generation/generation_api.dart';
 import 'package:aipictors/v2/generation/generation_controller.dart';
 import 'package:aipictors/v2/generation/generation_settings.dart';
 import 'package:aipictors/v2/generation/generation_sheets.dart';
+import 'package:aipictors/v2/generation/lora_compat.dart';
 import 'package:aipictors/v2/widgets/common.dart';
 import 'package:flutter/material.dart';
 
@@ -56,7 +57,10 @@ class _LoraPickerState extends State<_LoraPicker> {
 
   bool _isPicked(String name) => c.settings.loras.any((l) => l.name == name);
 
-  void _toggle(String name, {String? label, String? thumb, double weight = 1}) {
+  /// 今選んでいるモデルの LoRA の系統
+  String? get _checkpoint => LoraCompat.currentFamily(c.settings, c.model);
+
+  void _toggle(String name, {String? label, String? thumb, double weight = 1, String? family}) {
     if (_isPicked(name)) {
       Ds.tap();
       c.settings.update((s) => s.loras = s.loras.where((l) => l.name != name).toList());
@@ -67,7 +71,7 @@ class _LoraPickerState extends State<_LoraPicker> {
       return;
     }
     Ds.impact();
-    c.settings.update((s) => s.loras = [...s.loras, LoraPick(name: name, weight: weight, label: label, thumbnailUrl: thumb)]);
+    c.settings.update((s) => s.loras = [...s.loras, LoraPick(name: name, weight: weight, label: label, thumbnailUrl: thumb, family: family)]);
   }
 
   @override
@@ -163,7 +167,10 @@ class _LoraPickerState extends State<_LoraPicker> {
 
   Widget _official(List<LoraModel> loras) {
     final q = _query.toLowerCase();
+    final checkpoint = _checkpoint;
     final list = loras
+        // Anima 用は Anima のモデルでだけ、Anima のモデルでは Anima 用だけ並べる（合わないものは効かないので隠す）
+        .where((l) => LoraCompat.showsOfficial(l.name, checkpoint) || _isPicked(l.name))
         .where((l) => _genre.isEmpty || l.genre == _genre)
         .where((l) => q.isEmpty || l.name.toLowerCase().contains(q) || l.description.toLowerCase().contains(q))
         .toList();
@@ -178,6 +185,7 @@ class _LoraPickerState extends State<_LoraPicker> {
         return _LoraTile(
           title: l.name,
           subtitle: l.description.isEmpty ? l.genre : l.description,
+          warning: LoraCompat.warning(LoraCompat.officialLoraFamily(l.name), checkpoint, tr),
           imageUrl: l.thumbnailUrl,
           picked: _isPicked(l.name),
           onTap: () => _toggle(l.name, label: l.name, thumb: l.thumbnailUrl),
@@ -206,8 +214,10 @@ class _LoraPickerState extends State<_LoraPicker> {
       itemBuilder: (context, i) {
         final m = list[i];
         final words = m.triggerWords.trim();
+        final family = LoraCompat.userLoraFamily(m.baseModel);
         return _LoraTile(
           title: m.name,
+          warning: LoraCompat.warning(family, _checkpoint, tr),
           onMore: () async {
             if (await showUserModelActions(context, m) && mounted) {
               setState(() => _userLoras?.removeWhere((x) => x.authorId == m.authorId));
@@ -218,7 +228,7 @@ class _LoraPickerState extends State<_LoraPicker> {
           picked: _isPicked(m.loraName),
           onTap: () {
             final wasPicked = _isPicked(m.loraName);
-            _toggle(m.loraName, label: m.name, thumb: m.thumbnailUrl, weight: m.recommendedWeight);
+            _toggle(m.loraName, label: m.name, thumb: m.thumbnailUrl, weight: m.recommendedWeight, family: family);
             // トリガーワードがあればプロンプトに足す（Web と同じ）
             if (!wasPicked && words.isNotEmpty && _isPicked(m.loraName) && !c.settings.prompt.contains(words)) {
               c.settings.update((s) => s.prompt = s.prompt.trim().isEmpty ? words : '${s.prompt.trim()}, $words');
@@ -231,9 +241,12 @@ class _LoraPickerState extends State<_LoraPicker> {
 }
 
 class _LoraTile extends StatelessWidget {
-  const _LoraTile({required this.title, required this.subtitle, required this.imageUrl, required this.picked, required this.onTap, this.onMore});
+  const _LoraTile({required this.title, required this.subtitle, required this.imageUrl, required this.picked, required this.onTap, this.onMore, this.warning});
 
   final String title;
+
+  /// 今のモデルでは効かないときの警告
+  final String? warning;
   final String subtitle;
   final String? imageUrl;
   final bool picked;
@@ -277,6 +290,15 @@ class _LoraTile extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontSize: 12, color: context.muted),
                   ),
+                  if (warning != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Row(children: [
+                        const Icon(Icons.warning_amber_rounded, size: 14, color: Color(0xFFE2A21B)),
+                        const SizedBox(width: 4),
+                        Expanded(child: Text(warning!, style: const TextStyle(fontSize: 11.5, color: Color(0xFFE2A21B), fontWeight: FontWeight.w700))),
+                      ]),
+                    ),
                 ],
               ),
             ),

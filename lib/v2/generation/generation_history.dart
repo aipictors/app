@@ -4,8 +4,10 @@ import 'dart:typed_data';
 
 import 'package:aipictors/v2/core/design.dart';
 import 'package:aipictors/v2/core/l10n.dart';
+import 'package:aipictors/v2/core/nav.dart';
 import 'package:aipictors/v2/generation/generation_api.dart';
 import 'package:aipictors/v2/generation/generation_controller.dart';
+import 'package:aipictors/v2/generation/generation_retention.dart';
 import 'package:aipictors/v2/generation/result_viewer.dart';
 import 'package:aipictors/v2/widgets/common.dart';
 import 'package:flutter/material.dart';
@@ -70,6 +72,13 @@ class _GenerationHistoryState extends State<GenerationHistory> {
                 SliverToBoxAdapter(child: _HistoryFilterBar(controller: c)),
                 // 生成中は「アプリを閉じても続く・終わったら通知」を出す（待たずに閉じてよいと分かるように）
                 if (busy.isNotEmpty) const SliverToBoxAdapter(child: _KeepsRunningHint()),
+                if (c.historyOldestFirst)
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+                      child: Text(tr('古い順に表示しています（生成中の分は新しい順に戻すと出ます）', 'Showing oldest first (running images appear in newest-first order)'), style: TextStyle(color: context.muted, fontSize: 11.5)),
+                    ),
+                  ),
                 if (c.historyLoading && isEmpty)
                   SliverPadding(
                     padding: const EdgeInsets.all(12),
@@ -118,6 +127,9 @@ class _GenerationHistoryState extends State<GenerationHistory> {
                         final r = c.results[i];
                         return ResultTile(
                           result: r,
+                          postedWorkId: c.postedWorks[r.nanoid],
+                          // プランが読めてから出す（読み込み前に有料の人へ「あと◯日」を出さない）
+                          retentionPlan: c.viewer == null ? null : GenRetention.toPlan(c.viewer!.passType),
                           onTap: () => openResultViewer(context, controller: c, initialIndex: i, onReuse: widget.onReuse),
                         );
                       },
@@ -221,6 +233,13 @@ class _HistoryFilterBar extends StatelessWidget {
           ),
           const SizedBox(width: 8),
           FilterChip(
+            avatar: const Icon(Icons.arrow_upward_rounded, size: 16),
+            label: Text(tr('古い順', 'Oldest first')),
+            selected: c.historyOldestFirst,
+            onSelected: (v) => c.setHistoryFilter(oldestFirst: v),
+          ),
+          const SizedBox(width: 8),
+          FilterChip(
             label: Text(tr('保護中', 'Protected')),
             selected: c.historyProtectedOnly,
             onSelected: (v) => c.setHistoryFilter(protectedOnly: v),
@@ -248,7 +267,7 @@ class _HistoryFilterBar extends StatelessWidget {
 }
 
 class ResultTile extends StatelessWidget {
-  const ResultTile({super.key, required this.result, required this.onTap, this.height, this.hero = true});
+  const ResultTile({super.key, required this.result, required this.onTap, this.height, this.hero = true, this.retentionPlan, this.postedWorkId});
 
   final GenResult result;
   final VoidCallback onTap;
@@ -257,14 +276,38 @@ class ResultTile extends StatelessWidget {
   /// 同じ結果が 1 画面に 2 つ出る場所（生成タブの最近の結果）では false にする
   final bool hero;
 
+  /// 保存期限の印を出すときの今のプラン（FREE / LITE / STANDARD / PREMIUM）。null は出さない
+  final String? retentionPlan;
+
+  /// 投稿済みの作品の ID（あれば「投稿済み」の印を出す。押すと作品を開く）
+  final String? postedWorkId;
+
   @override
   Widget build(BuildContext context) {
     final r = result;
+    final plan = retentionPlan;
+    final retention = plan == null || !r.isDone
+        ? const RetentionState(RetentionKind.kept)
+        : GenRetention.state(completedAt: r.completedAt, isProtected: r.isProtected, plan: plan, nowSeconds: DateTime.now().millisecondsSinceEpoch ~/ 1000);
+    void openRetention() => showRetentionSheet(context, completedAt: r.completedAt, currentPlan: plan, restorePlan: retention.restorePlan);
+    // 画像は消えたが生成情報は残っている
+    if (retention.kind == RetentionKind.deleted && (r.imageUrl == null || r.imageUrl!.isEmpty)) {
+      final card = RetentionInfoOnlyCard(onTap: openRetention);
+      return height != null ? SizedBox(height: height, child: card) : AspectRatio(aspectRatio: 1, child: card);
+    }
     final thumbnail = AppImage(r.thumbnailUrl ?? r.imageUrl, memCacheWidth: 500);
+    Widget picture = hero ? Hero(tag: 'gen-${r.id}', child: thumbnail) : thumbnail;
+    if (retention.isExpired) {
+      // 期限切れはグレーにして、押しても開かない（プランの案内を重ねる）
+      picture = Opacity(
+        opacity: 0.7,
+        child: ColorFiltered(colorFilter: const ColorFilter.matrix(<double>[0.2126, 0.7152, 0.0722, 0, 0, 0.2126, 0.7152, 0.0722, 0, 0, 0.2126, 0.7152, 0.0722, 0, 0, 0, 0, 0, 1, 0]), child: picture),
+      );
+    }
     final image = Stack(
       fit: StackFit.expand,
       children: [
-        if (hero) Hero(tag: 'gen-${r.id}', child: thumbnail) else thumbnail,
+        picture,
         Positioned(
           left: 6,
           top: 6,
@@ -277,10 +320,23 @@ class ResultTile extends StatelessWidget {
           ),
         ),
         if (r.rating > 0) Positioned(right: 6, bottom: 6, child: Badge2('${r.rating}', icon: Icons.star_rounded)),
+        if (postedWorkId != null)
+          Positioned(
+            left: 6,
+            bottom: 6,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => Nav.work(context, postedWorkId!),
+              child: Badge2(tr('投稿済み', 'Posted'), icon: Icons.check_circle_rounded, color: const Color(0xE6059669)),
+            ),
+          ),
+        if (retention.isExpired) RetentionExpiredOverlay(daysLeft: retention.kind == RetentionKind.expired ? retention.daysLeft : 0, restorePlan: retention.restorePlan, onTap: openRetention),
+        if (retention.kind == RetentionKind.expiring) Positioned(right: 6, top: 6, child: RetentionExpiringChip(daysLeft: retention.daysLeft, onTap: openRetention)),
       ],
     );
     return Pressable(
-      onTap: onTap,
+      // 上のプランで戻せるものは押してもプランの案内だけ。戻せないもの（最上位のプラン）は開いて保護できる
+      onTap: retention.lockedByPlan ? openRetention : onTap,
       scale: 0.97,
       child: ClipRRect(
         borderRadius: Ds.br(16),

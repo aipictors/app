@@ -85,6 +85,7 @@ class ChatApi {
     required int maxLoras,
     required bool canImageToImage,
     required bool canControlNet,
+    bool autoGenerate = true,
   }) async {
     final r = await _request('message', body: {
       if (sessionId != null) 'sessionId': sessionId,
@@ -95,6 +96,8 @@ class ChatApi {
       'maxLoras': maxLoras,
       'canImageToImage': canImageToImage,
       'canControlNet': canControlNet,
+      // 返事の言い方が変わる（すぐ生成しないときは「この内容で生成」を押してもらう言い方）
+      'autoGenerate': autoGenerate,
     });
     final data = r.data;
     if (data == null) return ChatResult.error(r.code ?? 'failed', usage: r.usage);

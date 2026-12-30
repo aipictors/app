@@ -8,6 +8,7 @@ import 'package:aipictors/v2/generation/generation_controller.dart';
 import 'package:aipictors/v2/generation/generation_debug.dart';
 import 'package:aipictors/v2/generation/generation_settings.dart';
 import 'package:aipictors/v2/generation/generation_sheets.dart';
+import 'package:aipictors/v2/generation/lora_compat.dart';
 import 'package:aipictors/v2/generation/lora_picker.dart';
 import 'package:aipictors/v2/generation/model_picker.dart';
 import 'package:aipictors/v2/widgets/common.dart';
@@ -388,6 +389,7 @@ class _GenerationFormState extends State<GenerationForm> {
             const SizedBox(height: 10),
             _LoraRow(
               pick: l,
+              warning: LoraCompat.warning(LoraCompat.pickFamily(l), LoraCompat.currentFamily(s, c.model), tr),
               onChanged: (w) => s.update((_) => l.weight = w),
               onRemove: () {
                 Ds.tap();
@@ -1483,9 +1485,12 @@ class _CountSelector extends StatelessWidget {
 }
 
 class _LoraRow extends StatelessWidget {
-  const _LoraRow({required this.pick, required this.onChanged, required this.onRemove});
+  const _LoraRow({required this.pick, required this.onChanged, required this.onRemove, this.warning});
 
   final LoraPick pick;
+
+  /// 今のモデルでは効かないときの警告
+  final String? warning;
   final ValueChanged<double> onChanged;
   final VoidCallback onRemove;
 
@@ -1501,12 +1506,15 @@ class _LoraRow extends StatelessWidget {
               AppImage(pick.thumbnailUrl, width: 36, height: 36, radius: 10, memCacheWidth: 120),
               const SizedBox(width: 10),
               Expanded(
-                child: Text(
-                  pick.label ?? pick.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontWeight: FontWeight.w700),
-                ),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(
+                    pick.label ?? pick.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  if (warning != null) Text(warning!, maxLines: 2, style: const TextStyle(fontSize: 11.5, color: Color(0xFFE2A21B), fontWeight: FontWeight.w700)),
+                ]),
               ),
               Text(
                 pick.weight.toStringAsFixed(1),

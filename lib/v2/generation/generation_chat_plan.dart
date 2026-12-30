@@ -180,6 +180,15 @@ class ChatPlanner {
     return true;
   }
 
+  /// 返事の提案をそのまま生成に回すか。送ったらすぐ生成がオンで、送る前より新しい返事に提案があるときだけ（オフなら「この内容で生成」を押すまで作らない）
+  static bool shouldAutoGenerate({required bool autoGenerate, required int? previousAssistantId, required int replyId, required String? replyIntent, required bool hasProposal}) {
+    return autoGenerate && replyId != previousAssistantId && replyIntent == 'propose' && hasProposal;
+  }
+
+  /// 提案を設定に入れるときに、モデルとおすすめの設定を入れ直すか。
+  /// みんなのモデルを選んだままだと、裏の公式モデルが提案と同じでも、そのままではみんなのモデルで作られてしまう（提案のカードの表示・コインとずれる）ので、外して入れ直す
+  static bool shouldResetModel({required bool isModelChanged, required bool hasUserCheckpoint}) => isModelChanged || hasUserCheckpoint;
+
   /// LoRA・ControlNet が使える SD1.5 / SDXL のモデルか
   static bool isStableDiffusion(ImageModel model) => (model.type == 'SD1' || model.type == 'SDXL') && !isDit(model.name);
 
@@ -323,6 +332,8 @@ class ChatPlanner {
 
   static String loraFamily(String name) {
     final n = name.replaceAll(RegExp(r'\.safetensors$', caseSensitive: false), '');
+    // 公式の Anima 用 LoRA（名前が _anima で終わる）は SD のモデルには掛けない
+    if (RegExp(r'_anima$', caseSensitive: false).hasMatch(n)) return 'ANIMA';
     if (_officialSdxlLoras.contains(n) || _sdxlLoraName.hasMatch(n)) return 'SDXL';
     return 'SD1';
   }
