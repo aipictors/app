@@ -323,7 +323,7 @@ class _GenerationScreenState extends State<GenerationScreen> {
         case 'lora':
           showLoraPicker(context, c);
         case 'history':
-          setState(() => _tab = 1);
+          _showHistory();
         case 'viewer':
           if (c.results.isNotEmpty) openResultViewer(context, controller: c, initialIndex: 0, onReuse: _reuse);
         case 'terms':

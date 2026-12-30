@@ -3,6 +3,7 @@ import 'package:aipictors/v2/core/list_like_count.dart';
 import 'package:aipictors/v2/core/models.dart';
 import 'package:aipictors/v2/explore/explore_api.dart';
 import 'package:aipictors/v2/explore/ranking_screen.dart';
+import 'package:aipictors/v2/widgets/common.dart';
 import 'package:aipictors/v2/widgets/work_grid.dart';
 import 'package:aipictors/v2/work/comment_drafts.dart';
 import 'package:aipictors/v2/work/work_creator_note.dart';
@@ -28,6 +29,22 @@ void main() {
     expect(size.width, greaterThanOrEqualTo(44));
     expect(size.height, greaterThanOrEqualTo(44));
     expect(find.text('0'), findsNothing);
+  });
+
+  testWidgets('カードの中のハートを押しても、外側（作品を開く）は反応しない', (tester) async {
+    var opened = 0;
+    var liked = 0;
+    await tester.pumpWidget(app(Pressable(
+      onTap: () => opened++,
+      child: SizedBox(
+        height: 200,
+        child: Stack(children: [Positioned(right: 0, bottom: 0, child: Pressable(onTap: () => liked++, child: const SizedBox(key: ValueKey('heart'), width: 44, height: 44)))]),
+      ),
+    )));
+    await tester.tap(find.byKey(const ValueKey('heart')));
+    expect((liked, opened), (1, 0));
+    await tester.tapAt(const Offset(20, 20));
+    expect((liked, opened), (1, 1));
   });
 
   testWidgets('いいね済みは塗りのハート、自分の作品の一覧では押せるハートを出さない', (tester) async {
