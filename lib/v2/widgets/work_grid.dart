@@ -299,7 +299,8 @@ class _WorkLikeButtonState extends State<WorkLikeButton> {
 
   @override
   Widget build(BuildContext context) {
-    const shadows = [Shadow(blurRadius: 6, color: Colors.black87)];
+    // 明るい絵の上でも読めるよう、輪郭の濃い影と広い影を重ねる
+    const shadows = [Shadow(blurRadius: 2, color: Colors.black), Shadow(blurRadius: 8, color: Colors.black87)];
     return Semantics(
       button: true,
       label: work.isLiked ? tr('いいねを取り消す', 'Remove like') : tr('いいね', 'Like'),

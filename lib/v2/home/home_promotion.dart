@@ -174,6 +174,7 @@ class _PromotionWorkCardState extends State<PromotionWorkCard> {
           // 宣伝ではないおすすめは、ほかの一覧のカードと同じく角を丸めた画像だけ
           AppImage(work.imageUrl, memCacheWidth: 600, radius: plain ? 12 : 0),
           if (!plain) const Positioned(left: 6, top: 6, child: WorkPromotionMark()),
+          Positioned(right: 0, bottom: 0, child: ShelfLikeButton(work: work)),
         ]),
       ),
       Expanded(

@@ -541,11 +541,8 @@ class _HotCarouselState extends State<_HotCarousel> {
                                 valueListenable: ListLikeCount.hidden,
                                 builder: (context, hidden, _) => hidden
                                     ? const SizedBox.shrink()
-                                    : Row(mainAxisSize: MainAxisSize.min, children: [
-                                        const Icon(Icons.favorite_rounded, color: Ds.pink, size: 16),
-                                        const SizedBox(width: 4),
-                                        Text(compactCount(w.likesCount), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
-                                      ]),
+                                    // 塗りのハートはいいね済みのときだけ（いいねする前から塗りだと、押したつもりになる）
+                                    : WorkLikeButton(work: w),
                               ),
                             ]),
                           ]),
