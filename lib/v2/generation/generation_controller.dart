@@ -7,6 +7,7 @@ import 'package:aipictors/v2/core/l10n.dart';
 import 'package:aipictors/v2/core/store_policy.dart';
 import 'package:aipictors/v2/generation/generation_api.dart';
 import 'package:aipictors/v2/generation/generation_settings.dart';
+import 'package:aipictors/v2/generation/posted_generations.dart';
 import 'package:flutter/foundation.dart';
 
 /// 生成を止めた理由（画面側で案内のシートを出し分ける）
@@ -99,6 +100,29 @@ class GenController extends ChangeNotifier {
   String? historyError;
   int _resultsOffset = 0;
   static const _pageSize = 40;
+
+  /// 投稿済みの印（nanoid → 作品の ID）。読めなくても生成には関係ないので、失敗は無視する
+  final Map<String, String> postedWorks = {};
+  final Set<String> _postedChecked = {};
+
+  Future<void> _loadPosted() async {
+    final targets = results.where((r) => r.isDone && r.nanoid != null && !_postedChecked.contains(r.nanoid)).toList();
+    if (targets.isEmpty) return;
+    try {
+      final data = await Api.query(PostedGenerations.query, variables: {'nanoids': [for (final t in targets) t.nanoid!], 'seeds': PostedGenerations.searchableSeeds(targets)}, cacheFor: const Duration(minutes: 2));
+      final posted = data.obj('postedGenerations');
+      final map = PostedGenerations.toWorkMap(
+        targets,
+        links: (posted?.list('links') ?? const []).cast<Map<String, dynamic>>(),
+        works: (posted?.list('works') ?? const []).cast<Map<String, dynamic>>(),
+      );
+      _postedChecked.addAll(targets.map((t) => t.nanoid!));
+      postedWorks.addAll(map);
+      _notify();
+    } catch (_) {
+      // 印が出なくても生成には関係ない
+    }
+  }
 
   /// 送信中（サーバーの応答待ち）の仮カードの数
   int sendingCount = 0;
@@ -245,6 +269,7 @@ class GenController extends ChangeNotifier {
         if (settings.isGemini) unawaited(loadGeminiAllowance());
       }
       _syncPolling();
+      unawaited(_loadPosted());
     } on ApiException catch (e) {
       historyError = e.message;
     } catch (_) {
@@ -266,6 +291,7 @@ class GenController extends ChangeNotifier {
       results.addAll(page.where((r) => seen.add(r.id)));
       _resultsOffset += page.length;
       historyHasMore = page.length >= _pageSize;
+      unawaited(_loadPosted());
     } on ApiException catch (e) {
       historyError = e.message;
     } catch (_) {

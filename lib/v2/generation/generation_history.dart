@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:aipictors/v2/core/design.dart';
 import 'package:aipictors/v2/core/l10n.dart';
+import 'package:aipictors/v2/core/nav.dart';
 import 'package:aipictors/v2/generation/generation_api.dart';
 import 'package:aipictors/v2/generation/generation_controller.dart';
 import 'package:aipictors/v2/generation/generation_retention.dart';
@@ -126,6 +127,7 @@ class _GenerationHistoryState extends State<GenerationHistory> {
                         final r = c.results[i];
                         return ResultTile(
                           result: r,
+                          postedWorkId: c.postedWorks[r.nanoid],
                           // プランが読めてから出す（読み込み前に有料の人へ「あと◯日」を出さない）
                           retentionPlan: c.viewer == null ? null : GenRetention.toPlan(c.viewer!.passType),
                           onTap: () => openResultViewer(context, controller: c, initialIndex: i, onReuse: widget.onReuse),
@@ -265,7 +267,7 @@ class _HistoryFilterBar extends StatelessWidget {
 }
 
 class ResultTile extends StatelessWidget {
-  const ResultTile({super.key, required this.result, required this.onTap, this.height, this.hero = true, this.retentionPlan});
+  const ResultTile({super.key, required this.result, required this.onTap, this.height, this.hero = true, this.retentionPlan, this.postedWorkId});
 
   final GenResult result;
   final VoidCallback onTap;
@@ -276,6 +278,9 @@ class ResultTile extends StatelessWidget {
 
   /// 保存期限の印を出すときの今のプラン（FREE / LITE / STANDARD / PREMIUM）。null は出さない
   final String? retentionPlan;
+
+  /// 投稿済みの作品の ID（あれば「投稿済み」の印を出す。押すと作品を開く）
+  final String? postedWorkId;
 
   @override
   Widget build(BuildContext context) {
@@ -315,6 +320,16 @@ class ResultTile extends StatelessWidget {
           ),
         ),
         if (r.rating > 0) Positioned(right: 6, bottom: 6, child: Badge2('${r.rating}', icon: Icons.star_rounded)),
+        if (postedWorkId != null)
+          Positioned(
+            left: 6,
+            bottom: 6,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => Nav.work(context, postedWorkId!),
+              child: Badge2(tr('投稿済み', 'Posted'), icon: Icons.check_circle_rounded, color: const Color(0xE6059669)),
+            ),
+          ),
         if (retention.isExpired) RetentionExpiredOverlay(daysLeft: retention.kind == RetentionKind.expired ? retention.daysLeft : 0, restorePlan: retention.restorePlan, onTap: openRetention),
         if (retention.kind == RetentionKind.expiring) Positioned(right: 6, top: 6, child: RetentionExpiringChip(daysLeft: retention.daysLeft, onTap: openRetention)),
       ],
