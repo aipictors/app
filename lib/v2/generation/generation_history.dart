@@ -6,6 +6,7 @@ import 'package:aipictors/v2/core/design.dart';
 import 'package:aipictors/v2/core/l10n.dart';
 import 'package:aipictors/v2/generation/generation_api.dart';
 import 'package:aipictors/v2/generation/generation_controller.dart';
+import 'package:aipictors/v2/generation/generation_retention.dart';
 import 'package:aipictors/v2/generation/result_viewer.dart';
 import 'package:aipictors/v2/widgets/common.dart';
 import 'package:flutter/material.dart';
@@ -125,6 +126,8 @@ class _GenerationHistoryState extends State<GenerationHistory> {
                         final r = c.results[i];
                         return ResultTile(
                           result: r,
+                          // プランが読めてから出す（読み込み前に有料の人へ「あと◯日」を出さない）
+                          retentionPlan: c.viewer == null ? null : GenRetention.toPlan(c.viewer!.passType),
                           onTap: () => openResultViewer(context, controller: c, initialIndex: i, onReuse: widget.onReuse),
                         );
                       },
@@ -262,7 +265,7 @@ class _HistoryFilterBar extends StatelessWidget {
 }
 
 class ResultTile extends StatelessWidget {
-  const ResultTile({super.key, required this.result, required this.onTap, this.height, this.hero = true});
+  const ResultTile({super.key, required this.result, required this.onTap, this.height, this.hero = true, this.retentionPlan});
 
   final GenResult result;
   final VoidCallback onTap;
@@ -271,14 +274,35 @@ class ResultTile extends StatelessWidget {
   /// 同じ結果が 1 画面に 2 つ出る場所（生成タブの最近の結果）では false にする
   final bool hero;
 
+  /// 保存期限の印を出すときの今のプラン（FREE / LITE / STANDARD / PREMIUM）。null は出さない
+  final String? retentionPlan;
+
   @override
   Widget build(BuildContext context) {
     final r = result;
+    final plan = retentionPlan;
+    final retention = plan == null || !r.isDone
+        ? const RetentionState(RetentionKind.kept)
+        : GenRetention.state(completedAt: r.completedAt, isProtected: r.isProtected, plan: plan, nowSeconds: DateTime.now().millisecondsSinceEpoch ~/ 1000);
+    void openRetention() => showRetentionSheet(context, completedAt: r.completedAt, currentPlan: plan, restorePlan: retention.restorePlan);
+    // 画像は消えたが生成情報は残っている
+    if (retention.kind == RetentionKind.deleted && (r.imageUrl == null || r.imageUrl!.isEmpty)) {
+      final card = RetentionInfoOnlyCard(onTap: openRetention);
+      return height != null ? SizedBox(height: height, child: card) : AspectRatio(aspectRatio: 1, child: card);
+    }
     final thumbnail = AppImage(r.thumbnailUrl ?? r.imageUrl, memCacheWidth: 500);
+    Widget picture = hero ? Hero(tag: 'gen-${r.id}', child: thumbnail) : thumbnail;
+    if (retention.isExpired) {
+      // 期限切れはグレーにして、押しても開かない（プランの案内を重ねる）
+      picture = Opacity(
+        opacity: 0.7,
+        child: ColorFiltered(colorFilter: const ColorFilter.matrix(<double>[0.2126, 0.7152, 0.0722, 0, 0, 0.2126, 0.7152, 0.0722, 0, 0, 0.2126, 0.7152, 0.0722, 0, 0, 0, 0, 0, 1, 0]), child: picture),
+      );
+    }
     final image = Stack(
       fit: StackFit.expand,
       children: [
-        if (hero) Hero(tag: 'gen-${r.id}', child: thumbnail) else thumbnail,
+        picture,
         Positioned(
           left: 6,
           top: 6,
@@ -291,10 +315,13 @@ class ResultTile extends StatelessWidget {
           ),
         ),
         if (r.rating > 0) Positioned(right: 6, bottom: 6, child: Badge2('${r.rating}', icon: Icons.star_rounded)),
+        if (retention.isExpired) RetentionExpiredOverlay(daysLeft: retention.kind == RetentionKind.expired ? retention.daysLeft : 0, restorePlan: retention.restorePlan, onTap: openRetention),
+        if (retention.kind == RetentionKind.expiring) Positioned(right: 6, top: 6, child: RetentionExpiringChip(daysLeft: retention.daysLeft, onTap: openRetention)),
       ],
     );
     return Pressable(
-      onTap: onTap,
+      // 上のプランで戻せるものは押してもプランの案内だけ。戻せないもの（最上位のプラン）は開いて保護できる
+      onTap: retention.lockedByPlan ? openRetention : onTap,
       scale: 0.97,
       child: ClipRRect(
         borderRadius: Ds.br(16),
