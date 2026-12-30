@@ -128,7 +128,16 @@ class ImageTools {
   static String sha256OfText(String text) => sha256.convert(utf8.encode(text)).toString();
 
   /// PNG の parameters（AUTOMATIC1111 形式）から生成情報を読む。無ければ null
+  /// PNG として壊れていて読めない画像でも例外にせず、読めなかったものとして null を返す（投稿の画像読み込みを続けるため）
   static GenerationParams? readGenerationParams(Uint8List b) {
+    try {
+      return _readGenerationParams(b);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static GenerationParams? _readGenerationParams(Uint8List b) {
     if (_mimeOf(b) != 'image/png') return null;
     var i = 8;
     while (i + 8 < b.length) {
