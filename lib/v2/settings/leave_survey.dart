@@ -11,7 +11,7 @@ import 'package:flutter/material.dart';
 
 part 'leave_survey_data.dart';
 
-/// 解約・退会の理由のアンケート（主な理由 → 理由ごとの追加質問（複数選択） → 自由記述 → 改善してほしいこと）
+/// 解約・退会の理由のアンケート（主な理由 → 理由ごとの追加質問（複数選択） → 自由記述 → 改善してほしいこと）。すべて任意で、答えなくても解約・退会できる
 /// 質問は Web と同じ（leave_survey_data.dart は Web の app/utils/leave-survey.ts から書き出したもの）。
 /// 保存は aipictors-api（解約: subscription_cancel_reasons.details、退会: account_leave_reasons）
 
@@ -32,10 +32,9 @@ class LeaveSurveyGroup {
 }
 
 class LeaveSurveyText {
-  const LeaveSurveyText({required this.label, required this.placeholder, this.required = false});
+  const LeaveSurveyText({required this.label, required this.placeholder});
   final (String, String) label;
   final (String, String) placeholder;
-  final bool required;
 }
 
 class LeaveSurveyReason {
@@ -81,15 +80,6 @@ class LeaveSurveyAnswer extends ChangeNotifier {
       .where((g) => visibleOptions(g).isNotEmpty)
       .toList();
 
-  /// 追加質問のうち、まだ 1 つも選んでいないもの（どれも必須）
-  List<LeaveSurveyGroup> get missingGroups => visibleGroups.where((g) => choices[g.id]?.isNotEmpty != true).toList();
-
-  /// 詳しい説明がまだ足りないか（required の理由は leaveSurveyMinText 文字以上）
-  bool get isTextMissing => selected?.text?.required == true && text.text.trim().length < leaveSurveyMinText;
-
-  /// 送れる状態か（理由を選び、追加質問にすべて答え、詳しい説明を書いた）
-  bool get isComplete => selected != null && missingGroups.isEmpty && !isTextMissing;
-
   void selectReason(String value) {
     if (reason == value) return;
     reason = value;
@@ -97,9 +87,6 @@ class LeaveSurveyAnswer extends ChangeNotifier {
     text.clear();
     notifyListeners();
   }
-
-  /// 自由記述の文字数で「送れるか」が変わるので、入力のたびに知らせる
-  void touch() => notifyListeners();
 
   void toggle(String group, String value) {
     final set = choices.putIfAbsent(group, () => <String>{});
@@ -215,7 +202,6 @@ class LeaveSurveyFields extends StatelessWidget {
                 for (final g in answer.visibleGroups) ...[
                   Text.rich(TextSpan(children: [
                     TextSpan(text: _t(g.question), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
-                    TextSpan(text: tr(' 必須', ' Required'), style: TextStyle(color: context.cs.error, fontSize: 12)),
                     TextSpan(text: tr('（いくつでも）', ' (choose any)'), style: TextStyle(color: context.muted, fontSize: 12)),
                   ])),
                   const SizedBox(height: Ds.s6),
@@ -228,7 +214,6 @@ class LeaveSurveyFields extends StatelessWidget {
                 if (reason.text != null) ...[
                   Text.rich(TextSpan(children: [
                     TextSpan(text: _t(reason.text!.label), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
-                    if (reason.text!.required) TextSpan(text: tr(' 必須', ' Required'), style: TextStyle(color: context.cs.error, fontSize: 12)),
                   ])),
                   const SizedBox(height: Ds.s6),
                   TextField(
@@ -236,15 +221,8 @@ class LeaveSurveyFields extends StatelessWidget {
                     maxLength: 500,
                     maxLines: 3,
                     minLines: 2,
-                    onChanged: (_) => answer.touch(),
                     decoration: settingsField(context, '', hint: _t(reason.text!.placeholder)).copyWith(labelText: null),
                   ),
-                  if (reason.text!.required && answer.text.text.trim().length < leaveSurveyMinText)
-                    Text(
-                      tr('$leaveSurveyMinText文字以上で入力してください（あと${leaveSurveyMinText - answer.text.text.trim().length}文字）',
-                          'Please write at least $leaveSurveyMinText characters (${leaveSurveyMinText - answer.text.text.trim().length} more)'),
-                      style: TextStyle(color: context.muted, fontSize: 12),
-                    ),
                   const SizedBox(height: Ds.s8),
                 ],
                 Text.rich(TextSpan(children: [
@@ -285,11 +263,11 @@ Future<bool> showStoreCancelSurveySheet(BuildContext context) async {
         builder: (context, controller) => ListenableBuilder(
           listenable: answer,
           builder: (context, _) => ListView(controller: controller, padding: const EdgeInsets.fromLTRB(Ds.s16, 0, Ds.s16, Ds.s32), children: [
-            Text(tr('解約をお考えですか？', 'Thinking of cancelling?'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18)),
+            Text(tr('解約・プランの変更', 'Cancel or change your plan'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18)),
             const SizedBox(height: Ds.s4),
             Text(
-              tr('よければ理由を教えてください。これからの改善に使わせていただきます。解約・プランの変更はこのあと開くストアの画面で行えます。',
-                  'If you like, tell us why. It helps us improve. You can cancel or change your plan on the store screen that opens next.'),
+              tr('解約・プランの変更は、このあと開くストアの画面で行えます。解約する場合は、よければ理由を教えてください（任意）。',
+                  'You can cancel or change your plan on the store screen that opens next. If you are cancelling, tell us why if you like (optional).'),
               style: TextStyle(color: context.muted, fontSize: 13, height: 1.5),
             ),
             const SizedBox(height: Ds.s12),
@@ -297,18 +275,11 @@ Future<bool> showStoreCancelSurveySheet(BuildContext context) async {
             const SizedBox(height: Ds.s16),
             FilledButton(
               style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
-              onPressed: answer.isComplete
-                  ? () async {
-                      await LeaveSurveyApi.sendSubscriptionCancel(answer);
-                      if (context.mounted) Navigator.of(context).pop(true);
-                    }
-                  : null,
-              child: Text(tr('送ってストアを開く', 'Send and open the store')),
-            ),
-            const SizedBox(height: Ds.s8),
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(true),
-              child: Text(tr('解約ではない（そのままストアを開く）', "I'm not cancelling (just open the store)")),
+              onPressed: () async {
+                await LeaveSurveyApi.sendSubscriptionCancel(answer);
+                if (context.mounted) Navigator.of(context).pop(true);
+              },
+              child: Text(tr('ストアを開く', 'Open the store')),
             ),
           ]),
         ),

@@ -8,7 +8,6 @@ import 'package:aipictors/v2/settings/settings_widgets.dart';
 import 'package:aipictors/v2/widgets/common.dart';
 import 'package:crypto/crypto.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
@@ -78,12 +77,13 @@ query AppViewerUserProviders {
     }
   }
 
-  /// 今のログインを変えないよう、別の Firebase アプリでサインインして uid だけ受け取る
-  Future<String?> _signInUid(String providerId) async {
-    final app = Firebase.apps.where((a) => a.name == 'account-link').firstOrNull ?? await Firebase.initializeApp(name: 'account-link', options: Firebase.app().options);
-    final auth = FirebaseAuth.instanceFor(app: app);
+  /// 今のログインのまま SNS を足し、その SNS での ID を返す。
+  /// 別の Firebase アプリでサインインすると、Firebase のログイン前の処理（aipictors-functions）が
+  /// 空のアカウントを作ってしまい「既に別のユーザーに紐付けられています」で必ず失敗する
+  Future<String?> _linkToCurrentUser(String providerId) async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return null;
     try {
-      final UserCredential result;
       switch (providerId) {
         case 'google.com':
           final google = GoogleSignIn();
@@ -91,36 +91,38 @@ query AppViewerUserProviders {
           if (account == null) return null;
           final tokens = await account.authentication;
           await google.signOut();
-          result = await auth.signInWithCredential(GoogleAuthProvider.credential(accessToken: tokens.accessToken, idToken: tokens.idToken));
+          await user.linkWithCredential(GoogleAuthProvider.credential(accessToken: tokens.accessToken, idToken: tokens.idToken));
         case 'twitter.com':
-          result = await auth.signInWithProvider(TwitterAuthProvider());
+          await user.linkWithProvider(TwitterAuthProvider());
         case 'apple.com':
           final rawNonce = base64UrlEncode(List.generate(32, (_) => Random.secure().nextInt(256)));
           final apple = await SignInWithApple.getAppleIDCredential(
             scopes: const [],
             nonce: sha256.convert(utf8.encode(rawNonce)).toString(),
           );
-          result = await auth.signInWithCredential(OAuthProvider('apple.com').credential(idToken: apple.identityToken, rawNonce: rawNonce, accessToken: apple.authorizationCode));
+          await user.linkWithCredential(OAuthProvider('apple.com').credential(idToken: apple.identityToken, rawNonce: rawNonce, accessToken: apple.authorizationCode));
         default:
           return null;
       }
-      return result.user?.uid;
     } on SignInWithAppleAuthorizationException catch (e) {
       if (e.code == AuthorizationErrorCode.canceled) return null;
       rethrow;
     } on FirebaseAuthException catch (e) {
       if (e.code == 'web-context-canceled' || e.code == 'canceled' || e.code == 'user-cancelled') return null;
-      rethrow;
-    } finally {
-      await auth.signOut().catchError((_) {});
+      // 前に紐付けたが記録だけ残せなかったとき。記録をやり直せるように、そのまま続ける
+      if (e.code != 'provider-already-linked') rethrow;
     }
+    await user.reload();
+    final linked = FirebaseAuth.instance.currentUser?.providerData.where((p) => p.providerId == providerId).firstOrNull?.uid;
+    if (linked == null) throw StateError('Linked account not found');
+    return linked;
   }
 
   Future<void> _link(LinkProvider p) async {
     if (_busy != null) return;
     setState(() => _busy = p.id);
     try {
-      final uid = await _signInUid(p.id);
+      final uid = await _linkToCurrentUser(p.id);
       if (uid == null) return;
       await Api.mutate(r'''
 mutation AppLinkUserProvider($input: LinkUserProviderInput!) {
@@ -134,6 +136,15 @@ mutation AppLinkUserProvider($input: LinkUserProviderInput!) {
       await _load();
     } on ApiException catch (e) {
       if (mounted) context.toast(e.message, error: true);
+    } on FirebaseAuthException catch (e) {
+      if (!mounted) return;
+      final inUse = e.code == 'credential-already-in-use' || e.code == 'email-already-in-use';
+      context.toast(
+        inUse
+            ? tr('この${p.name}アカウントは、別のAipictorsアカウントで使われています。使っていないほうのアカウントを退会すると、ここに紐付けられます。', "This ${p.name} account is used by another Aipictors account. If you withdraw the account you don't use, you can link it here.")
+            : tr('紐付けに失敗しました', 'Failed to link account'),
+        error: true,
+      );
     } catch (e) {
       if (mounted) context.toast(tr('紐付けに失敗しました', 'Failed to link account'), error: true);
     } finally {
@@ -143,6 +154,11 @@ mutation AppLinkUserProvider($input: LinkUserProviderInput!) {
 
   Future<void> _unlink(LinkProvider p) async {
     if (_busy != null) return;
+    // ログイン方法が 1 つもなくなると、自分のアカウントに入れなくなる
+    if ((_providers?.length ?? 0) <= 1) {
+      context.toast(tr('ログイン方法がなくなるため、解除できません。先に別の方法（メールなど）を登録してください。', "You can't unlink this because you would have no way to log in. Please add another login method (such as email) first."), error: true);
+      return;
+    }
     final ok = await showConfirmSheet(
       context,
       title: tr('${p.name}の紐付けを解除しますか？', 'Unlink ${p.name}?'),
@@ -153,6 +169,11 @@ mutation AppLinkUserProvider($input: LinkUserProviderInput!) {
     if (!ok || !mounted) return;
     setState(() => _busy = p.id);
     try {
+      try {
+        await FirebaseAuth.instance.currentUser?.unlink(p.id);
+      } on FirebaseAuthException catch (e) {
+        if (e.code != 'no-such-provider') rethrow;
+      }
       await Api.mutate(r'''
 mutation AppUnlinkUserProvider($input: UnlinkUserProviderInput!) {
   unlinkUserProvider(input: $input)
@@ -164,6 +185,8 @@ mutation AppUnlinkUserProvider($input: UnlinkUserProviderInput!) {
       await _load();
     } on ApiException catch (e) {
       if (mounted) context.toast(e.message, error: true);
+    } catch (_) {
+      if (mounted) context.toast(tr('紐付け解除に失敗しました', 'Failed to unlink account'), error: true);
     } finally {
       if (mounted) setState(() => _busy = null);
     }

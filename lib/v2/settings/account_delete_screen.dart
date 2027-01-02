@@ -13,10 +13,10 @@ import 'package:go_router/go_router.dart';
 /// 確認に入れるアカウントIDの先頭（6 文字まで。短い ID は全部）
 String withdrawLoginPrefix(String login) => login.substring(0, login.length < 6 ? login.length : 6);
 
-enum _LeaveStep { survey, choose, withdraw, paused }
+enum _LeaveStep { withdraw, pause, paused }
 
 /// 退会（Web の /settings/account/withdrawal と同じ流れ）
-/// 理由のアンケート → 「一時停止（おすすめ）」か「退会」を選ぶ → 一時停止は課金の確認と停止 / 退会は今までの確認
+/// 最初から退会の画面を出す（ID の入力と最後の確認だけ。理由のアンケートは任意）。一時停止は下の案内から選んだ人だけ
 class AccountDeleteScreen2 extends StatefulWidget {
   const AccountDeleteScreen2({super.key});
 
@@ -29,10 +29,8 @@ class _AccountDeleteScreen2State extends State<AccountDeleteScreen2> {
   String? _login;
   String? _storeProvider;
   String? _error;
-  bool _irreversible = false;
-  bool _signOut = false;
   bool _deleting = false;
-  _LeaveStep _step = _LeaveStep.survey;
+  _LeaveStep _step = _LeaveStep.withdraw;
   final _answer = LeaveSurveyAnswer(LeaveSurveyKind.account);
 
   /// 一時停止の前の課金の状態（NONE / STRIPE_ACTIVE / STRIPE_CANCEL_SCHEDULED / STORE / PREPAID）
@@ -75,7 +73,7 @@ query AppWithdrawViewer {
 
   String get _required => withdrawLoginPrefix(_login ?? '');
   bool get _matched => _required.isNotEmpty && _prefix.text.trim() == _required;
-  bool get _canStart => _login != null && _matched && _irreversible && _signOut && !_deleting;
+  bool get _canStart => _login != null && _matched && !_deleting;
 
   /// アプリで買ったプランは Apple / Google が管理しているので、退会しても止まらない
   bool get _isStorePass => _storeProvider == 'APP_STORE' || _storeProvider == 'GOOGLE_PLAY';
@@ -106,34 +104,21 @@ query AppWithdrawViewer {
     }
   }
 
-  /// 最後の確認（Web の AlertDialog と同じく、もう一度チェックを入れる）
+  /// 最後の確認
   Future<bool> _finalConfirm() async {
-    var checked = false;
     final result = await showDialog<bool>(
       context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setDialog) => AlertDialog(
-          title: Text(tr('本当に退会しますか？', 'Are you sure you want to withdraw?')),
-          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(tr('退会後は、アカウント情報を元に戻せません。作品は非公開になり、ログインも解除されます。', 'After withdrawal, your account information cannot be restored. Your works will become private and you will be signed out.')),
-            const SizedBox(height: Ds.s12),
-            CheckboxListTile(
-              contentPadding: EdgeInsets.zero,
-              controlAffinity: ListTileControlAffinity.leading,
-              value: checked,
-              onChanged: (v) => setDialog(() => checked = v ?? false),
-              title: Text(tr('上記を確認し、本当に退会することに同意します。', 'I have reviewed the above and want to withdraw my account.'), style: const TextStyle(fontSize: 14)),
-            ),
-          ]),
-          actions: [
-            TextButton(onPressed: () => Navigator.of(context).pop(false), child: Text(tr('やめる', 'Cancel'))),
-            TextButton(
-              onPressed: checked ? () => Navigator.of(context).pop(true) : null,
-              style: TextButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.error),
-              child: Text(tr('退会する', 'Withdraw')),
-            ),
-          ],
-        ),
+      builder: (context) => AlertDialog(
+        title: Text(tr('本当に退会しますか？', 'Are you sure you want to withdraw?')),
+        content: Text(tr('退会後は、アカウント情報を元に戻せません。作品は非公開になり、ログインも解除されます。', 'After withdrawal, your account information cannot be restored. Your works will become private and you will be signed out.')),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(context).pop(false), child: Text(tr('やめる', 'Cancel'))),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            style: TextButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.error),
+            child: Text(tr('退会する', 'Withdraw')),
+          ),
+        ],
       ),
     );
     return result == true;
@@ -209,42 +194,17 @@ mutation AppPauseAccount($input: PauseAccountInput) {
         ]),
       );
 
-  Widget _surveyBody(BuildContext context) {
-    return ListenableBuilder(
-      listenable: _answer,
-      builder: (context, _) => ListView(padding: const EdgeInsets.fromLTRB(Ds.s16, Ds.s12, Ds.s16, 60), children: [
-        Text(tr('退会する前に、理由を教えてください', 'Before you go, could you tell us why?'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
-        const SizedBox(height: Ds.s4),
-        Text(
-          tr('これからの改善に使わせていただきます。退会の代わりに、データを残したまま「一時停止」することもできます。',
-              'Your answer helps us improve. Instead of deleting your account, you can also pause it and keep your data.'),
-          style: TextStyle(color: context.muted, fontSize: 13, height: 1.5),
-        ),
-        const SizedBox(height: Ds.s12),
-        LeaveSurveyFields(answer: _answer),
-        const SizedBox(height: Ds.s16),
-        FilledButton(
-          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
-          onPressed: _answer.isComplete ? () => setState(() => _step = _LeaveStep.choose) : null,
-          child: Text(tr('次へ', 'Next')),
-        ),
-      ]),
-    );
-  }
-
-  Widget _chooseBody(BuildContext context) {
+  Widget _pauseBody(BuildContext context) {
     final canPause = !_needsCancel || _agreeCancel;
     return ListView(padding: const EdgeInsets.fromLTRB(Ds.s16, Ds.s12, Ds.s16, 60), children: [
-      Text(tr('退会の代わりに、一時停止もできます', 'You can pause your account instead'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
-      const SizedBox(height: Ds.s12),
       Container(
         padding: const EdgeInsets.all(Ds.s12),
-        decoration: BoxDecoration(color: Ds.sky.withValues(alpha: 0.08), borderRadius: Ds.br(14), border: Border.all(color: Ds.sky.withValues(alpha: 0.5))),
+        decoration: BoxDecoration(color: context.surfaceCard, borderRadius: Ds.br(14), border: Border.all(color: context.cs.outlineVariant)),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Row(children: [
             const Icon(Icons.pause_circle_outline_rounded, color: Ds.sky, size: 20),
             const SizedBox(width: Ds.s8),
-            Text(tr('一時停止する（おすすめ）', 'Pause my account (recommended)'), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+            Text(tr('一時停止する', 'Pause my account'), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
           ]),
           const SizedBox(height: Ds.s8),
           _bullet(context, tr('プロフィール・作品・コメントが、ほかの人から見えなくなります（検索・ランキング・タイムライン・おすすめなどにも出ません）', 'Your profile, works and comments are hidden from others (including search, rankings, timelines and recommendations)')),
@@ -286,27 +246,6 @@ mutation AppPauseAccount($input: PauseAccountInput) {
           ),
         ]),
       ),
-      const SizedBox(height: Ds.s16),
-      Container(
-        padding: const EdgeInsets.all(Ds.s12),
-        decoration: BoxDecoration(color: context.surfaceCard, borderRadius: Ds.br(14), border: Border.all(color: context.cs.outlineVariant)),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Row(children: [
-            Icon(Icons.delete_outline_rounded, color: context.cs.error, size: 20),
-            const SizedBox(width: Ds.s8),
-            Text(tr('退会する', 'Delete my account'), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-          ]),
-          const SizedBox(height: Ds.s8),
-          Text(tr('アカウント情報を削除し、作品は非公開になります。元には戻せません。', "Your account information is deleted and your works become private. This can't be undone."),
-              style: TextStyle(color: context.muted, fontSize: 13, height: 1.5)),
-          const SizedBox(height: Ds.s8),
-          OutlinedButton(
-            style: OutlinedButton.styleFrom(foregroundColor: context.cs.error, minimumSize: const Size.fromHeight(44)),
-            onPressed: () => setState(() => _step = _LeaveStep.withdraw),
-            child: Text(tr('退会の手続きに進む', 'Continue to delete my account')),
-          ),
-        ]),
-      ),
     ]);
   }
 
@@ -336,14 +275,10 @@ mutation AppPauseAccount($input: PauseAccountInput) {
         child: Scaffold(
           appBar: AppBar(
             title: Text(tr('退会', 'Delete account'), style: const TextStyle(fontWeight: FontWeight.w800)),
-            leading: _step == _LeaveStep.choose ? BackButton(onPressed: () => setState(() => _step = _LeaveStep.survey)) : null,
+            leading: _step == _LeaveStep.pause ? BackButton(onPressed: () => setState(() => _step = _LeaveStep.withdraw)) : null,
           ),
           body: ContentWidth(
-            child: switch (_step) {
-              _LeaveStep.survey => _surveyBody(context),
-              _LeaveStep.choose => _chooseBody(context),
-              _ => _pausedBody(context),
-            },
+            child: _step == _LeaveStep.pause ? _pauseBody(context) : _pausedBody(context),
           ),
         ),
       );
@@ -358,7 +293,6 @@ mutation AppPauseAccount($input: PauseAccountInput) {
       child: Scaffold(
         appBar: AppBar(
           title: Text(tr('退会', 'Delete account'), style: const TextStyle(fontWeight: FontWeight.w800)),
-          leading: login != null ? BackButton(onPressed: () => setState(() => _step = _LeaveStep.choose)) : null,
         ),
         body: login == null
             ? (_error != null ? Center(child: StateView.error(_error!, onRetry: _load)) : const Center(child: CircularProgressIndicator()))
@@ -403,25 +337,27 @@ mutation AppPauseAccount($input: PauseAccountInput) {
                   ),
                   Text(tr('アカウントIDが6文字未満の場合は、その全文字を入力してください。', 'If your account ID is shorter than 6 characters, enter the full ID.'), style: TextStyle(color: context.muted, fontSize: 12)),
                   const SizedBox(height: Ds.s8),
-                  CheckboxListTile(
-                    contentPadding: EdgeInsets.zero,
-                    controlAffinity: ListTileControlAffinity.leading,
-                    value: _irreversible,
-                    onChanged: (v) => setState(() => _irreversible = v ?? false),
-                    title: Text(tr('退会するとアカウント情報は元に戻せず、作品は非公開になることを理解しました。', 'I understand that withdrawing is irreversible and my works will become private.'), style: const TextStyle(fontSize: 14)),
-                  ),
-                  CheckboxListTile(
-                    contentPadding: EdgeInsets.zero,
-                    controlAffinity: ListTileControlAffinity.leading,
-                    value: _signOut,
-                    onChanged: (v) => setState(() => _signOut = v ?? false),
-                    title: Text(tr('退会後はログインが解除され、同じSNS連携で再登録しても新しいアカウントになることを理解しました。', 'I understand that I will be signed out and re-registering with the same social account will create a new account.'), style: const TextStyle(fontSize: 14)),
+                  ExpansionTile(
+                    tilePadding: EdgeInsets.zero,
+                    shape: const Border(),
+                    title: Text(tr('よければ理由を教えてください（任意）', 'Tell us why, if you like (optional)'), style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
+                    children: [LeaveSurveyFields(answer: _answer)],
                   ),
                   const SizedBox(height: Ds.s16),
                   FilledButton(
                     style: FilledButton.styleFrom(backgroundColor: context.cs.error, foregroundColor: context.cs.onError, minimumSize: const Size.fromHeight(48)),
                     onPressed: _canStart ? _withdraw : null,
                     child: Text(_deleting ? tr('退会しています…', 'Withdrawing…') : tr('退会する', 'Withdraw')),
+                  ),
+                  const SizedBox(height: Ds.s20),
+                  Text(tr('データを残したまま、しばらく非公開にすることもできます。', 'You can also hide your account for a while and keep your data.'), style: TextStyle(color: context.muted, fontSize: 13)),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton(
+                      style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                      onPressed: () => setState(() => _step = _LeaveStep.pause),
+                      child: Text(tr('アカウントの一時停止について', 'About pausing your account')),
+                    ),
                   ),
                 ]),
               ),
